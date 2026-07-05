@@ -3213,6 +3213,12 @@ def _retry_same_provider_sync(
     )
     if _is_anthropic_compat_endpoint(resolved_provider, retry_base):
         retry_kwargs["messages"] = _convert_openai_images_to_anthropic(retry_kwargs["messages"])
+    if _should_force_stream(resolved_provider, base_url=retry_base or resolved_base_url):
+        retry_kwargs["stream"] = True
+        retry_kwargs["stream_options"] = {"include_usage": True}
+        stream_resp = retry_client.chat.completions.create(**retry_kwargs)
+        assembled = _collect_stream_response(stream_resp, retry_model or final_model)
+        return _validate_llm_response(assembled, task)
     return _validate_llm_response(
         retry_client.chat.completions.create(**retry_kwargs), task,
     )
@@ -3270,6 +3276,12 @@ async def _retry_same_provider_async(
     )
     if _is_anthropic_compat_endpoint(resolved_provider, retry_base):
         retry_kwargs["messages"] = _convert_openai_images_to_anthropic(retry_kwargs["messages"])
+    if _should_force_stream(resolved_provider, base_url=retry_base or resolved_base_url):
+        retry_kwargs["stream"] = True
+        retry_kwargs["stream_options"] = {"include_usage": True}
+        stream_resp = await retry_client.chat.completions.create(**retry_kwargs)
+        assembled = await _async_collect_stream_response(stream_resp, retry_model or final_model)
+        return _validate_llm_response(assembled, task)
     return _validate_llm_response(
         await retry_client.chat.completions.create(**retry_kwargs), task,
     )
@@ -5835,6 +5847,271 @@ def _build_call_kwargs(
     return kwargs
 
 
+# ── force_stream helpers ────────────────────────────────────────────────
+# Providers configured with ``providers.<name>.force_stream: true`` only
+# accept streaming requests (some proxies reject non-stream with 502).
+# These helpers detect the config flag and collect streamed chunks back
+# into a single ChatCompletion-shaped object for downstream callers.
+
+
+def _should_force_stream(provider: str, base_url: str = None) -> bool:
+    """Return True if the provider's config has ``force_stream: true``.
+
+    Checks both the explicit provider name and, when the provider was
+    resolved to ``custom`` (because auxiliary tasks set base_url directly),
+    matches the base_url against any force_stream-enabled provider's
+    configured base_url.
+    """
+    if not provider and not base_url:
+        return False
+    try:
+        from hermes_cli.config import load_config
+        config = load_config()
+        providers_cfg = config.get("providers", {})
+        if not isinstance(providers_cfg, dict):
+            return False
+        # Direct provider name match (e.g. provider="neurvibe")
+        prov_cfg = providers_cfg.get(provider, {})
+        if isinstance(prov_cfg, dict) and prov_cfg.get("force_stream", False):
+            return True
+        # When provider="custom" but base_url matches a force_stream provider
+        if base_url and provider in {"custom", ""}:
+            for prov_name, prov_dict in providers_cfg.items():
+                if isinstance(prov_dict, dict):
+                    fs = prov_dict.get("force_stream", False)
+                    prov_url = prov_dict.get("base_url", "")
+                    if fs and prov_url and base_url.rstrip("/") == prov_url.rstrip("/"):
+                        return True
+        return False
+    except Exception:
+        return False
+
+
+def _collect_stream_response(stream_iter: Any, model: str) -> Any:
+    """Consume a synchronous streaming iterator and assemble a ChatCompletion object.
+
+    The OpenAI SDK's streaming mode returns chunk objects. We collect all
+    content/reasoning deltas, tool_calls deltas, and the final usage block
+    into a single object that looks like a non-streaming ChatCompletion
+    so downstream code (vision, web_extract, approval, compression, etc.)
+    can use ``.choices[0].message.content`` unchanged.
+    """
+    content_parts: List[str] = []
+    reasoning_parts: List[str] = []
+    tool_call_parts: Dict[int, Dict[str, Any]] = {}  # index -> {id, name, arguments}
+    usage_data: Optional[Dict[str, Any]] = None
+    finish_reason: Optional[str] = None
+    response_id: Optional[str] = None
+    created: Optional[int] = None
+
+    for chunk in stream_iter:
+        chunk_obj = chunk if not isinstance(chunk, dict) else chunk
+        # Extract top-level metadata
+        _id = getattr(chunk_obj, "id", None)
+        if _id:
+            response_id = _id
+        _created = getattr(chunk_obj, "created", None)
+        if _created:
+            created = _created
+
+        choices = getattr(chunk_obj, "choices", None)
+        if not choices:
+            # Usage-only chunk (final)
+            _usage = getattr(chunk_obj, "usage", None)
+            if _usage:
+                usage_data = _usage
+            continue
+
+        for choice in choices:
+            delta = getattr(choice, "delta", None)
+            if delta is None:
+                continue
+            # Content
+            _c = getattr(delta, "content", None)
+            if _c:
+                content_parts.append(_c)
+            # Reasoning content
+            _r = getattr(delta, "reasoning_content", None)
+            if _r:
+                reasoning_parts.append(_r)
+            # Finish reason
+            _fr = getattr(choice, "finish_reason", None)
+            if _fr:
+                finish_reason = _fr
+            # Tool calls
+            _tc = getattr(delta, "tool_calls", None)
+            if _tc:
+                for tc in _tc:
+                    idx = getattr(tc, "index", 0)
+                    if idx not in tool_call_parts:
+                        tool_call_parts[idx] = {"id": "", "name": "", "arguments": ""}
+                    _tc_id = getattr(tc, "id", None)
+                    if _tc_id:
+                        tool_call_parts[idx]["id"] = _tc_id
+                    _fn = getattr(tc, "function", None)
+                    if _fn:
+                        _fn_name = getattr(_fn, "name", None)
+                        if _fn_name:
+                            tool_call_parts[idx]["name"] = _fn_name
+                        _fn_args = getattr(_fn, "arguments", None)
+                        if _fn_args:
+                            tool_call_parts[idx]["arguments"] += _fn_args
+
+    # Assemble a synthetic ChatCompletion-like object
+    from openai.types.chat import ChatCompletion, ChatCompletionMessage, ChatCompletionMessageToolCall
+    from openai.types.chat.chat_completion_message_tool_call import Function
+
+    assembled_tool_calls = None
+    if tool_call_parts:
+        assembled_tool_calls = []
+        for idx in sorted(tool_call_parts.keys()):
+            tc_data = tool_call_parts[idx]
+            assembled_tool_calls.append(
+                ChatCompletionMessageToolCall(
+                    id=tc_data["id"] or f"call_{idx}",
+                    function=Function(
+                        name=tc_data["name"] or "",
+                        arguments=tc_data["arguments"],
+                    ),
+                    type="function",
+                    index=idx,
+                )
+            )
+
+    assembled_message = ChatCompletionMessage(
+        role="assistant",
+        content="".join(content_parts) if content_parts else None,
+        reasoning_content="".join(reasoning_parts) if reasoning_parts else None,
+        tool_calls=assembled_tool_calls,
+        refusal=None,
+        function_call=None,
+    )
+
+    assembled = ChatCompletion(
+        id=response_id or "chatcmpl-force-stream",
+        choices=[
+            {
+                "index": 0,
+                "message": assembled_message,
+                "finish_reason": finish_reason or "stop",
+                "logprobs": None,
+            }
+        ],
+        created=created or 0,
+        model=model,
+        object="chat.completion",
+        usage=usage_data,
+    )
+    return assembled
+
+
+async def _async_collect_stream_response(stream_iter: Any, model: str) -> Any:
+    """Async version of _collect_stream_response.
+
+    Consumes an async streaming iterator and assembles a ChatCompletion object.
+    """
+    content_parts: List[str] = []
+    reasoning_parts: List[str] = []
+    tool_call_parts: Dict[int, Dict[str, Any]] = {}
+    usage_data: Optional[Dict[str, Any]] = None
+    finish_reason: Optional[str] = None
+    response_id: Optional[str] = None
+    created: Optional[int] = None
+
+    async for chunk in stream_iter:
+        chunk_obj = chunk if not isinstance(chunk, dict) else chunk
+        _id = getattr(chunk_obj, "id", None)
+        if _id:
+            response_id = _id
+        _created = getattr(chunk_obj, "created", None)
+        if _created:
+            created = _created
+
+        choices = getattr(chunk_obj, "choices", None)
+        if not choices:
+            _usage = getattr(chunk_obj, "usage", None)
+            if _usage:
+                usage_data = _usage
+            continue
+
+        for choice in choices:
+            delta = getattr(choice, "delta", None)
+            if delta is None:
+                continue
+            _c = getattr(delta, "content", None)
+            if _c:
+                content_parts.append(_c)
+            _r = getattr(delta, "reasoning_content", None)
+            if _r:
+                reasoning_parts.append(_r)
+            _fr = getattr(choice, "finish_reason", None)
+            if _fr:
+                finish_reason = _fr
+            _tc = getattr(delta, "tool_calls", None)
+            if _tc:
+                for tc in _tc:
+                    idx = getattr(tc, "index", 0)
+                    if idx not in tool_call_parts:
+                        tool_call_parts[idx] = {"id": "", "name": "", "arguments": ""}
+                    _tc_id = getattr(tc, "id", None)
+                    if _tc_id:
+                        tool_call_parts[idx]["id"] = _tc_id
+                    _fn = getattr(tc, "function", None)
+                    if _fn:
+                        _fn_name = getattr(_fn, "name", None)
+                        if _fn_name:
+                            tool_call_parts[idx]["name"] = _fn_name
+                        _fn_args = getattr(_fn, "arguments", None)
+                        if _fn_args:
+                            tool_call_parts[idx]["arguments"] += _fn_args
+
+    from openai.types.chat import ChatCompletion, ChatCompletionMessage, ChatCompletionMessageToolCall
+    from openai.types.chat.chat_completion_message_tool_call import Function
+
+    assembled_tool_calls = None
+    if tool_call_parts:
+        assembled_tool_calls = []
+        for idx in sorted(tool_call_parts.keys()):
+            tc_data = tool_call_parts[idx]
+            assembled_tool_calls.append(
+                ChatCompletionMessageToolCall(
+                    id=tc_data["id"] or f"call_{idx}",
+                    function=Function(
+                        name=tc_data["name"] or "",
+                        arguments=tc_data["arguments"],
+                    ),
+                    type="function",
+                    index=idx,
+                )
+            )
+
+    assembled_message = ChatCompletionMessage(
+        role="assistant",
+        content="".join(content_parts) if content_parts else None,
+        reasoning_content="".join(reasoning_parts) if reasoning_parts else None,
+        tool_calls=assembled_tool_calls,
+        refusal=None,
+        function_call=None,
+    )
+
+    assembled = ChatCompletion(
+        id=response_id or "chatcmpl-force-stream",
+        choices=[
+            {
+                "index": 0,
+                "message": assembled_message,
+                "finish_reason": finish_reason or "stop",
+                "logprobs": None,
+            }
+        ],
+        created=created or 0,
+        model=model,
+        object="chat.completion",
+        usage=usage_data,
+    )
+    return assembled
+
+
 def _validate_llm_response(response: Any, task: str = None) -> Any:
     """Validate that an LLM response has the expected .choices[0].message shape.
 
@@ -6088,6 +6365,23 @@ def call_llm(
         if stream_options:
             kwargs["stream_options"] = stream_options
         return client.chat.completions.create(**kwargs)
+
+    # ── force_stream: providers that only support streaming requests ────────
+    # Some OpenAI-compatible proxies (e.g. neurvibe/antigravity) reject
+    # non-streaming chat.completions calls (502 upstream_bad_request) but work
+    # fine with stream=True.  When ``providers.<name>.force_stream`` is set
+    # in config.yaml, we issue a streaming request here and collect the chunks
+    # into a single ChatCompletion response object so downstream callers
+    # (vision, web_extract, approval, compression, title_generation, etc.)
+    # receive the same shape they'd get from a non-streaming call.
+    if _should_force_stream(resolved_provider, base_url=_base_info or resolved_base_url):
+        logger.info("Auxiliary %s: provider %s requires stream; collecting stream response",
+                     task or "call", resolved_provider)
+        kwargs["stream"] = True
+        kwargs["stream_options"] = {"include_usage": True}
+        stream_resp = client.chat.completions.create(**kwargs)
+        assembled = _collect_stream_response(stream_resp, final_model)
+        return _validate_llm_response(assembled, task)
 
     # Handle unsupported temperature, max_tokens vs max_completion_tokens retry,
     # then payment fallback.
@@ -6656,6 +6950,16 @@ async def async_call_llm(
     # Convert image blocks for Anthropic-compatible endpoints (e.g. MiniMax)
     if _is_anthropic_compat_endpoint(resolved_provider, _client_base):
         kwargs["messages"] = _convert_openai_images_to_anthropic(kwargs["messages"])
+
+    # ── force_stream: same logic as call_llm() for async path ──────────
+    if _should_force_stream(resolved_provider, base_url=_base_info or resolved_base_url):
+        logger.info("Auxiliary %s (async): provider %s requires stream; collecting stream response",
+                     task or "call", resolved_provider)
+        kwargs["stream"] = True
+        kwargs["stream_options"] = {"include_usage": True}
+        stream_resp = await client.chat.completions.create(**kwargs)
+        assembled = await _async_collect_stream_response(stream_resp, final_model)
+        return _validate_llm_response(assembled, task)
 
     try:
         # Retry ONCE on the same provider for a transient transport blip
