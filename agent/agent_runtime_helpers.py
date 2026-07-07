@@ -1612,6 +1612,27 @@ def anthropic_prompt_cache_policy(
         # pi-mono's "alibaba" cacheControlFormat.
         return True, False
 
+    # OpenCode Go/Zen: most models support Anthropic-style cache_control
+    # with envelope layout (native_anthropic=False). GLM, Kimi, MiMo,
+    # MiniMax, DeepSeek all benefit from explicit breakpoints when routed
+    # through the Go gateway. Without this branch non-Qwen models report
+    # 0% cached tokens.  The alibaba-family check already handles Qwen.
+    # DeepSeek V4 on api.deepseek.com has auto-disk-KV-cache (no markers
+    # needed), but when routed through OpenCode Go the gateway needs
+    # explicit cache_control to pass through to upstream.
+    is_opencode_gateway = provider_lower in {
+        "opencode", "opencode-zen", "opencode-go",
+    }
+    model_is_glm   = "glm"   in model_lower
+    model_is_kimi  = "kimi"  in model_lower
+    model_is_mimo  = "mimo"  in model_lower
+    model_is_minimax_gateway = "minimax" in model_lower and not is_anthropic_wire
+    model_is_deepseek_gateway = "deepseek" in model_lower and is_opencode_gateway
+    if is_opencode_gateway and (
+        model_is_glm or model_is_kimi or model_is_mimo or
+        model_is_minimax_gateway or model_is_deepseek_gateway):
+        return True, False
+
     return False, False
 
 
