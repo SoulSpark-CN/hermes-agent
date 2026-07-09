@@ -7413,7 +7413,7 @@ async def async_call_llm(
         kwargs["messages"] = _convert_openai_images_to_anthropic(kwargs["messages"])
 
     # ── force_stream: same logic as call_llm() for async path ──────────
-    if _should_force_stream(resolved_provider, base_url=_base_info or resolved_base_url):
+    if _should_force_stream(resolved_provider, base_url=_client_base or resolved_base_url):
         logger.info("Auxiliary %s (async): provider %s requires stream; collecting stream response",
                      task or "call", resolved_provider)
         kwargs["stream"] = True
