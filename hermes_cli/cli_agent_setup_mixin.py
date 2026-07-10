@@ -19,6 +19,24 @@ import sys
 from rich.markup import escape as _escape
 
 
+def _merge_temperature_overrides(
+    request_overrides: dict | None,
+    temperature: float | None,
+) -> dict | None:
+    """Merge model temperature from config into request_overrides.
+
+    When the user sets ``model.temperature`` in config.yaml, wrap it so the
+    chat-completions transport picks it up via the request_overrides pipeline.
+    Temperature is merged at the *bottom* so explicit per-message overrides
+    (from gateway platforms) take precedence.
+    """
+    if temperature is None:
+        return request_overrides  # passthrough — no config temperature set
+    merged = dict(request_overrides or {})
+    merged.setdefault("temperature", temperature)
+    return merged or None
+
+
 class CLIAgentSetupMixin:
     """Agent construction + session-resume display methods for ``HermesCLI``."""
 
@@ -360,7 +378,9 @@ class CLIAgentSetupMixin:
                 prefill_messages=self.prefill_messages or None,
                 reasoning_config=self.reasoning_config,
                 service_tier=self.service_tier,
-                request_overrides=request_overrides,
+                request_overrides=_merge_temperature_overrides(
+                    request_overrides, getattr(self, "temperature", None)
+                ),
                 providers_allowed=self._providers_only,
                 providers_ignored=self._providers_ignore,
                 providers_order=self._providers_order,

@@ -3801,6 +3801,8 @@ class HermesCLI(CLIAgentSetupMixin, CLICommandsMixin):
             self.max_tokens = _mt if isinstance(_mt, int) else None
         else:
             self.max_tokens = None
+        # Read temperature from model config (passed via request_overrides to API)
+        self.temperature = _model_config.get("temperature") if isinstance(_model_config, dict) else None
         # Auto-detect model from local server if still on default
         if self.model == _DEFAULT_CONFIG_MODEL:
             _base_url = (_model_config.get("base_url") or "") if isinstance(_model_config, dict) else ""
