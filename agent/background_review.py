@@ -367,7 +367,7 @@ def _run_review_in_thread(
             # Inherit provider, model, base_url, api_key directly from parent.
             review_agent = AIAgent(
                 model=agent.model,
-                max_iterations=32,
+                max_iterations=200,
                 quiet_mode=True,
                 platform=agent.platform,
                 provider=agent.provider,
