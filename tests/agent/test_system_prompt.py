@@ -8,7 +8,7 @@ from agent.system_prompt import build_system_prompt_parts
 
 def _make_agent(**overrides):
     base = dict(
-        load_soul_identity=False,
+        load_hermes_identity=False,
         skip_context_files=False,
         valid_tool_names=[],
         _task_completion_guidance=False,
@@ -31,7 +31,7 @@ def _captured_context_cwd(agent):
     """The cwd build_system_prompt_parts hands to build_context_files_prompt."""
     captured = {}
 
-    def fake_context_files(cwd=None, skip_soul=False, context_length=None):
+    def fake_context_files(cwd=None, skip_hermes=False, context_length=None):
         captured["cwd"] = cwd
         return ""
 

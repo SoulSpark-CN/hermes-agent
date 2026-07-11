@@ -1547,13 +1547,14 @@ class AIAgent:
         return cleanup_task_resources(self, task_id)
 
     # ------------------------------------------------------------------
-    # Background memory/skill review — prompts live in agent.background_review
+    # Background review — L0 constitution registry prompt
     # ------------------------------------------------------------------
-    from agent.background_review import (
-        _MEMORY_REVIEW_PROMPT,
-        _SKILL_REVIEW_PROMPT,
-        _COMBINED_REVIEW_PROMPT,
-    )
+    from agent.background_review import _load_l0_review_prompt
+
+    # Provide backward-compat class attributes (loaded lazily from registry)
+    @classmethod
+    def _get_review_prompt(cls) -> str:
+        return _load_l0_review_prompt()
 
     @staticmethod
     def _summarize_background_review_actions(

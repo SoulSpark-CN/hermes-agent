@@ -199,8 +199,8 @@ def test_background_review_excludes_memory_when_disabled():
     assert "memory" not in whitelist
 
 
-def test_background_review_includes_memory_when_user_profile_enabled():
-    """user_profile_enabled alone (USER.md) still needs the memory tool."""
+def test_background_review_includes_memory_when_enabled():
+    """Memory tools included when _memory_enabled is True (L0 review)."""
     import run_agent
     from hermes_cli import plugins as _plugins
 
@@ -211,8 +211,7 @@ def test_background_review_includes_memory_when_user_profile_enabled():
         raise RuntimeError("stop after capturing whitelist")
 
     agent = _make_agent_stub(run_agent.AIAgent)
-    agent._memory_enabled = False
-    agent._user_profile_enabled = True
+    agent._memory_enabled = True
 
     def _no_init(self, *args, **kwargs):
         return None

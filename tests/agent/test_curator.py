@@ -780,20 +780,11 @@ def test_maybe_run_curator_enforces_idle_gate(curator_env, monkeypatch):
     assert result is None
 
 
-def test_maybe_run_curator_runs_when_eligible(curator_env, monkeypatch):
+def test_maybe_run_curator_disabled_by_l0(curator_env, monkeypatch):
+    """Curator returns None — L0 registry now handles skill lifecycle."""
     c = curator_env["curator"]
-    u = curator_env["usage"]
-    skills_dir = curator_env["home"] / "skills"
-    _write_skill(skills_dir, "a")
-    u.mark_agent_created("a")
-    # Seed last_run_at far in the past so the interval gate opens — the
-    # "no state" path intentionally defers the first run now (#18373).
-    long_ago = datetime.now(timezone.utc) - timedelta(hours=c.get_interval_hours() * 2)
-    c.save_state({"last_run_at": long_ago.isoformat(), "paused": False})
-    # Force idle over threshold
     result = c.maybe_run_curator(idle_for_seconds=99999.0)
-    assert result is not None
-    assert "started_at" in result
+    assert result is None  # L0 replaced curator
 
 
 def test_maybe_run_curator_defers_on_fresh_install(curator_env):
