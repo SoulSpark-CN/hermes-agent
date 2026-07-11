@@ -163,6 +163,7 @@ from agent.prompt_builder import (  # noqa: F401  # re-exported via _ra() / mock
     build_environment_hints,
     build_nous_subscription_prompt,
     load_soul_md,
+    load_hermes_md,
 )
 from agent.process_bootstrap import _get_proxy_from_env  # noqa: F401
 from agent.message_sanitization import (  # noqa: F401
@@ -473,7 +474,7 @@ class AIAgent:
         thread_id: str = None,
         gateway_session_key: str = None,
         skip_context_files: bool = False,
-        load_soul_identity: bool = False,
+        load_hermes_identity: bool = False,
         skip_memory: bool = False,
         session_db=None,
         parent_session_id: str = None,
@@ -548,7 +549,7 @@ class AIAgent:
             thread_id=thread_id,
             gateway_session_key=gateway_session_key,
             skip_context_files=skip_context_files,
-            load_soul_identity=load_soul_identity,
+            load_hermes_identity=load_hermes_identity,
             skip_memory=skip_memory,
             session_db=session_db,
             parent_session_id=parent_session_id,

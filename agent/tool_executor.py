@@ -339,9 +339,9 @@ def execute_tool_calls_concurrent(agent, assistant_message, messages: list, effe
 
         # Reset nudge counters
         if function_name == "memory":
-            agent._turns_since_memory = 0
+            agent._turns_since_l0 = 0
         elif function_name == "skill_manage":
-            agent._iters_since_skill = 0
+            agent._turns_since_l0 = 0
 
         try:
             function_args = json.loads(tool_call.function.arguments)
@@ -1062,9 +1062,9 @@ def execute_tool_calls_sequential(agent, assistant_message, messages: list, effe
             pass
         # Reset nudge counters when the relevant tool is actually used
         elif function_name == "memory":
-            agent._turns_since_memory = 0
+            agent._turns_since_l0 = 0
         elif function_name == "skill_manage":
-            agent._iters_since_skill = 0
+            agent._turns_since_l0 = 0
 
         if not agent.quiet_mode and getattr(agent, "tool_progress_mode", "all") != "off":
             display_args = _redact_tool_args_for_display(function_name, function_args) or function_args

@@ -254,7 +254,7 @@ def build_turn_context(
         agent._replay_compression_warning()
         agent._compression_warning = None  # send once
 
-    # NOTE: _turns_since_memory and _iters_since_skill are NOT reset here.
+    # NOTE: _turns_since_l0 is NOT reset here — it carries across restarts.
     agent.iteration_budget = IterationBudget(agent.max_iterations)
 
     # Log conversation turn start for debugging/observability.
@@ -282,8 +282,6 @@ def build_turn_context(
         )
         if prior_user_turns > 0:
             agent._user_turn_count = prior_user_turns
-            if agent._memory_nudge_interval > 0 and agent._turns_since_memory == 0:
-                agent._turns_since_memory = prior_user_turns % agent._memory_nudge_interval
 
     # Track user turns for memory flush and periodic nudge logic.
     agent._user_turn_count += 1
@@ -303,15 +301,12 @@ def build_turn_context(
     # Preserve the original user message (no nudge injection).
     original_user_message = persist_user_message if persist_user_message is not None else user_message
 
-    # Track memory nudge trigger (turn-based, checked here).
+    # L0 Constitution Registry: increment turn counter, trigger review at 5 turns
     should_review_memory = False
-    if (agent._memory_nudge_interval > 0
-            and "memory" in agent.valid_tool_names
-            and agent._memory_store):
-        agent._turns_since_memory += 1
-        if agent._turns_since_memory >= agent._memory_nudge_interval:
-            should_review_memory = True
-            agent._turns_since_memory = 0
+    agent._turns_since_l0 += 1
+    if agent._turns_since_l0 >= 5:
+        should_review_memory = True
+        agent._turns_since_l0 = 0
 
     # Add user message.
     user_msg = {"role": "user", "content": user_message}

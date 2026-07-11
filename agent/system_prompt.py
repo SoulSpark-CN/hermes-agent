@@ -179,17 +179,17 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
     # ── Stable tier ────────────────────────────────────────────────
     stable_parts: List[str] = []
 
-    # Try SOUL.md as primary identity unless the caller explicitly skipped it.
+    # Try hermes.md as primary identity unless the caller explicitly skipped it.
     # Some execution modes (cron) still want HERMES_HOME persona while keeping
     # cwd project instructions disabled.
-    _soul_loaded = False
-    if agent.load_soul_identity or not agent.skip_context_files:
-        _soul_content = _r.load_soul_md(_ctx_len)
-        if _soul_content:
-            stable_parts.append(_soul_content)
-            _soul_loaded = True
+    _hermes_loaded = False
+    if agent.load_hermes_identity or not agent.skip_context_files:
+        _hermes_content = _r.load_hermes_md(_ctx_len)
+        if _hermes_content:
+            stable_parts.append(_hermes_content)
+            _hermes_loaded = True
 
-    if not _soul_loaded:
+    if not _hermes_loaded:
         # Fallback to hardcoded identity
         stable_parts.append(DEFAULT_AGENT_IDENTITY)
 
@@ -449,7 +449,7 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
         # dir — the user's real cwd there, but the install dir for the gateway
         # daemon, which is why the gateway sets TERMINAL_CWD.
         context_files_prompt = _r.build_context_files_prompt(
-            cwd=resolve_context_cwd(), skip_soul=_soul_loaded,
+            cwd=resolve_context_cwd(), skip_hermes=_hermes_loaded,
             context_length=_ctx_len)
         if context_files_prompt:
             context_parts.append(context_files_prompt)
@@ -462,11 +462,6 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
             mem_block = agent._memory_store.format_for_system_prompt("memory")
             if mem_block:
                 volatile_parts.append(mem_block)
-        # USER.md is always included when enabled.
-        if agent._user_profile_enabled:
-            user_block = agent._memory_store.format_for_system_prompt("user")
-            if user_block:
-                volatile_parts.append(user_block)
 
     # External memory provider system prompt block (additive to built-in)
     if agent._memory_manager:

@@ -75,25 +75,51 @@ def _find_git_root(start: Path) -> Optional[Path]:
     return None
 
 
-_HERMES_MD_NAMES = (".hermes.md", "HERMES.md")
+_HERMES_MD_NAMES = (".hermes.md", "HERMES.md", "Project.md")
+
+# Filesystem boundary for Project.md walk — stop at these directories
+_PROJECT_MD_STOP_DIRS = {"/", "/home", "/root", "/tmp", "/mnt", "/Users"}
+
+
+def _find_project_md(cwd: Path) -> Optional[Path]:
+    """Discover the nearest Project.md by walking up from cwd.
+
+    Unconditional walk — no git root requirement.  Stops at filesystem
+    boundaries (/, /home, /root, /tmp) to avoid picking up stray files.
+    Returns the first Project.md found, or None.
+    """
+    current = cwd.resolve()
+    for directory in [current, *current.parents]:
+        candidate = directory / "Project.md"
+        if candidate.is_file():
+            return candidate
+        # Stop at filesystem boundaries
+        if str(directory) in _PROJECT_MD_STOP_DIRS:
+            break
+    return None
 
 
 def _find_hermes_md(cwd: Path) -> Optional[Path]:
-    """Discover the nearest ``.hermes.md`` or ``HERMES.md``.
+    """Discover the nearest Project.md, .hermes.md or HERMES.md.
 
-    Search order: *cwd* first, then each parent directory up to (and
-    including) the git repository root.  Returns the first match, or
-    ``None`` if nothing is found.
+    Project.md has HIGHEST priority — it is the primary project constitution.
+    Falls back to .hermes.md / HERMES.md (git-root-bounded) if no Project.md.
+
+    Returns the first match, or None if nothing is found.
     """
+    # Project.md takes priority — search it first (unconditional walk)
+    pmd = _find_project_md(cwd)
+    if pmd:
+        return pmd
+    
+    # Fallback: legacy .hermes.md / HERMES.md (git-root-bounded walk)
     stop_at = _find_git_root(cwd)
     current = cwd.resolve()
 
-    # When there is no git root, only check cwd itself – walking parents
-    # could pick up a .hermes.md planted in /tmp, /home, etc.
     search_dirs = [current, *current.parents] if stop_at else [current]
 
     for directory in search_dirs:
-        for name in _HERMES_MD_NAMES:
+        for name in _HERMES_MD_NAMES[:2]:
             candidate = directory / name
             if candidate.is_file():
                 return candidate
@@ -1788,35 +1814,45 @@ def _truncate_content(
     return head + marker + tail
 
 
-def load_soul_md(context_length: Optional[int] = None) -> Optional[str]:
-    """Load SOUL.md from HERMES_HOME and return its content, or None.
+def load_hermes_md(context_length: Optional[int] = None) -> Optional[str]:
+    """Load hermes.md from HERMES_HOME and return its content, or None.
 
     Used as the agent identity (slot #1 in the system prompt).  When this
     returns content, ``build_context_files_prompt`` should be called with
-    ``skip_soul=True`` so SOUL.md isn't injected twice.
+    ``skip_hermes=True`` so hermes.md isn't injected twice.
+    
+    Falls back to SOUL.md if hermes.md doesn't exist (backward compat).
     """
     try:
         from hermes_cli.config import ensure_hermes_home
         ensure_hermes_home()
     except Exception as e:
-        logger.debug("Could not ensure HERMES_HOME before loading SOUL.md: %s", e)
+        logger.debug("Could not ensure HERMES_HOME before loading hermes.md: %s", e)
 
-    soul_path = get_hermes_home() / "SOUL.md"
-    if not soul_path.exists():
+    # Primary: hermes.md, fallback: SOUL.md (backward compat)
+    hermes_path = get_hermes_home() / "hermes.md"
+    if not hermes_path.exists():
+        hermes_path = get_hermes_home() / "SOUL.md"
+    if not hermes_path.exists():
         return None
     try:
-        content = soul_path.read_text(encoding="utf-8").strip()
+        content = hermes_path.read_text(encoding="utf-8").strip()
         if not content:
             return None
-        content = _scan_context_content(content, "SOUL.md")
+        content = _scan_context_content(content, hermes_path.name)
         content = _truncate_content(
-            content, "SOUL.md", context_length=context_length,
-            read_path=str(soul_path),
+            content, hermes_path.name, context_length=context_length,
+            read_path=str(hermes_path),
         )
         return content
     except Exception as e:
-        logger.debug("Could not read SOUL.md from %s: %s", soul_path, e)
+        logger.debug("Could not read hermes.md from %s: %s", hermes_path, e)
         return None
+
+
+# Backward-compat alias
+def load_soul_md(context_length=None):
+    return load_hermes_md(context_length)
 
 
 def _load_hermes_md(cwd_path: Path, context_length: Optional[int] = None) -> str:
@@ -1918,26 +1954,27 @@ def _load_cursorrules(cwd_path: Path, context_length: Optional[int] = None) -> s
 
 def build_context_files_prompt(
     cwd: Optional[str] = None,
-    skip_soul: bool = False,
+    skip_hermes: bool = False,
     context_length: Optional[int] = None,
 ) -> str:
     """Discover and load context files for the system prompt.
 
     Priority (first found wins — only ONE project context type is loaded):
-      1. .hermes.md / HERMES.md  (walk to git root)
-      2. AGENTS.md / agents.md   (cwd only)
-      3. CLAUDE.md / claude.md   (cwd only)
-      4. .cursorrules / .cursor/rules/*.mdc  (cwd only)
+      1. Project.md  (walk up unconditionally — primary project constitution)
+      2. .hermes.md / HERMES.md  (walk to git root — legacy)
+      3. AGENTS.md / agents.md   (cwd only — industry compat)
+      4. CLAUDE.md / claude.md   (cwd only)
+      5. .cursorrules / .cursor/rules/*.mdc  (cwd only)
 
-    SOUL.md from HERMES_HOME is independent and always included when present.
+    hermes.md from HERMES_HOME is independent and always included when present.
 
     Each context source is capped before injection. The cap defaults to the
     model's context window (scaled — see ``_dynamic_context_file_max_chars``)
     when *context_length* is provided, falling back to 20,000 chars otherwise.
     An explicit ``context_file_max_chars`` in config.yaml always wins.
 
-    When *skip_soul* is True, SOUL.md is not included here (it was already
-    loaded via ``load_soul_md()`` for the identity slot).
+    When *skip_hermes* is True, hermes.md is not included here (it was already
+    loaded via ``load_hermes_md()`` for the identity slot).
     """
     if cwd is None:
         cwd = os.getcwd()
@@ -1955,11 +1992,11 @@ def build_context_files_prompt(
     if project_context:
         sections.append(project_context)
 
-    # SOUL.md from HERMES_HOME only — skip when already loaded as identity
-    if not skip_soul:
-        soul_content = load_soul_md(context_length)
-        if soul_content:
-            sections.append(soul_content)
+    # hermes.md from HERMES_HOME only — skip when already loaded as identity
+    if not skip_hermes:
+        hermes_content = load_hermes_md(context_length)
+        if hermes_content:
+            sections.append(hermes_content)
 
     if not sections:
         return ""
