@@ -29,6 +29,30 @@ from hermes_constants import get_hermes_home
 
 logger = logging.getLogger(__name__)
 
+# ---------------------------------------------------------------------------
+# L0 state persistence — survives process restart and /new
+# ---------------------------------------------------------------------------
+
+_L0_STATE_PATH = get_hermes_home() / "l0-state.json"
+
+
+def load_l0_state() -> Dict[str, Any]:
+    """Load L0 state from disk.  Returns defaults if file missing/corrupt."""
+    try:
+        if _L0_STATE_PATH.is_file():
+            return json.loads(_L0_STATE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {"turns_since_review": 0, "last_review_at": None, "last_review_status": None}
+
+
+def save_l0_state(state: Dict[str, Any]) -> None:
+    """Write L0 state to disk."""
+    try:
+        _L0_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    except Exception as e:
+        logger.debug("Failed to save l0-state.json: %s", e)
+
 
 def _load_l0_review_prompt() -> str:
     """Load the L0 review prompt from the constitution registry file.
@@ -568,6 +592,16 @@ def _run_review_in_thread(
                 )
         except Exception:
             pass
+
+        # Mark review as cleanly completed in l0-state.json
+        import time as _time
+        _ts = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())
+        _state = load_l0_state()
+        _state["last_review_at"] = _ts
+        _state["last_review_status"] = "ok"
+        # Sync the current counter value too
+        _state["turns_since_review"] = getattr(agent, "_turns_since_l0", 0)
+        save_l0_state(_state)
 
     except Exception as e:
         logger.warning("Background memory/skill review failed: %s", e)

@@ -314,6 +314,14 @@ def build_turn_context(
             should_review_memory = True
             agent._turns_since_l0 = 0
 
+    # Persist counter to disk (survives /new and process restart)
+    from agent.background_review import save_l0_state
+    save_l0_state({
+        "turns_since_review": agent._turns_since_l0,
+        "last_review_at": getattr(agent, "_l0_last_review_at", None),
+        "last_review_status": getattr(agent, "_l0_last_review_status", None),
+    })
+
     # Add user message.
     user_msg = {"role": "user", "content": user_message}
     messages.append(user_msg)

@@ -42,6 +42,7 @@ from agent.model_metadata import (
 from agent.process_bootstrap import _install_safe_stdio
 from agent.subdirectory_hints import SubdirectoryHintTracker
 from agent.think_scrubber import StreamingThinkScrubber
+from agent.background_review import load_l0_state
 from agent.tool_guardrails import (
     ToolCallGuardrailConfig,
     ToolCallGuardrailController,
@@ -1326,7 +1327,16 @@ def init_agent(
     # Persistent memory (MEMORY.md) -- loaded from disk
     agent._memory_store = None
     agent._memory_enabled = False
-    agent._turns_since_l0 = 0
+    # L0 counter: restore from disk so it survives /new and process restart
+    _l0_state = load_l0_state()
+    agent._turns_since_l0 = _l0_state.get("turns_since_review", 0)
+    # Warn if the last review didn't complete cleanly
+    if _l0_state.get("last_review_at") and _l0_state.get("last_review_status") is None:
+        logger.warning(
+            "L0 review may not have completed cleanly (last_review_at=%s, status=null). "
+            "Check l0_reviews table and constitution file diffs.",
+            _l0_state["last_review_at"],
+        )
     if not skip_memory:
         try:
             mem_config = _agent_cfg.get("memory", {})
