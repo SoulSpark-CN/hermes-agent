@@ -183,8 +183,6 @@ def summarize_background_review_actions(
             content_str = msg.get("content")
             if isinstance(content_str, str) and content_str in existing_tool_contents:
                 continue
-        if tcid and all_tool_call_ids and tcid not in call_details:
-            continue
         try:
             data = json.loads(msg.get("content", "{}"))
         except (json.JSONDecodeError, TypeError):
@@ -199,6 +197,28 @@ def summarize_background_review_actions(
         # the rest of the function can stay terse without per-call
         # ``isinstance`` guards (#59437).
         if not isinstance(data, dict) or not data.get("success"):
+            continue
+        # File modifications from patch/write_file — report changed files
+        _files = data.get("files_modified") or []
+        if _files:
+            for _f in _files:
+                _fname = _f.split("/")[-1].split("\\")[-1] if isinstance(_f, str) else str(_f)
+                # Extract a brief change hint from the diff if available
+                _hint = ""
+                _diff = data.get("diff", "")
+                if _diff and isinstance(_diff, str):
+                    # Grab first hunk's context line and changed lines
+                    _parts = _diff.split("@@")
+                    if len(_parts) >= 2:
+                        _hunk = _parts[1].split("@@", 1)[0] if len(_parts) > 2 else _parts[1]
+                        _lines = [l.strip() for l in _hunk.split("\n") if l.strip()]
+                        _ctx = next((l[1:].strip() for l in _lines if l.startswith(" ")), "")
+                        _changed = [l[1:].strip()[:60] for l in _lines if l.startswith(("+", "-")) and not l.startswith(("+++", "---"))]
+                        if _changed:
+                            _hint = f" — {'; '.join(_changed[:2])}"
+                        elif _ctx:
+                            _hint = f" — {_ctx[:60]}"
+                actions.append(f"📝 {_fname}{_hint}")
             continue
         message = data.get("message", "")
         detail = call_details.get(tcid) or {}
