@@ -301,12 +301,18 @@ def build_turn_context(
     # Preserve the original user message (no nudge injection).
     original_user_message = persist_user_message if persist_user_message is not None else user_message
 
-    # L0 Constitution Registry: increment turn counter, trigger review at 5 turns
+    # L0 Constitution Registry: increment turn counter, trigger review at 5 turns.
+    # Manual trigger: "跑L0" / "L0审查" forces review this turn (same spawn path as auto).
     should_review_memory = False
-    agent._turns_since_l0 += 1
-    if agent._turns_since_l0 >= 5:
+    _msg_lower = (original_user_message or user_message or "").lower()
+    if any(phrase in _msg_lower for phrase in ("跑l0", "l0审查")):
         should_review_memory = True
         agent._turns_since_l0 = 0
+    else:
+        agent._turns_since_l0 += 1
+        if agent._turns_since_l0 >= 5:
+            should_review_memory = True
+            agent._turns_since_l0 = 0
 
     # Add user message.
     user_msg = {"role": "user", "content": user_message}
