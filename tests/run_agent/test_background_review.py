@@ -299,12 +299,13 @@ def test_background_review_summary_is_attributed_to_self_improvement_loop(monkey
         review_memory=True,
     )
 
-    # Exactly one summary should have been emitted, and it must identify
-    # the self-improvement review explicitly.
-    assert len(captured_prints) == 1, captured_prints
+    # Summary must have been emitted with the L0 review label and memory update.
+    assert len(captured_prints) >= 1, captured_prints
     printed = captured_prints[0]
     assert "L0 review" in printed, printed
     assert "Memory updated" in printed, printed
+
+    # Diff detail may also be printed (from l0-latest.diff file).
 
     # Gateway path gets the same prefix.
     assert len(captured_bg_callback) == 1

@@ -101,6 +101,56 @@ _FALLBACK_L0_PROMPT = (
 # ---------------------------------------------------------------------------
 
 
+def _memory_detail(
+    data: dict, detail: dict, tcid: Optional[str], message: str, call_details: dict
+) -> str:
+    """Build a one-line detail string for a non-file memory/skill change."""
+    target = data.get("target", "") or detail.get("target", "")
+    is_skill = detail.get("tool") == "skill_manage"
+    label = "Skill" if is_skill else (
+        "Memory" if target == "memory" else "User profile" if target == "user" else target
+    )
+    if not label:
+        return ""
+    # Batch operations
+    ops = detail.get("operations") or []
+    if ops:
+        parts = []
+        for op in ops:
+            if not isinstance(op, dict):
+                continue
+            act = op.get("action", "")
+            cont = (op.get("content") or "")[:100]
+            old = (op.get("old_text") or "")[:100]
+            if act == "add" and cont:
+                parts.append(f"➕ {cont}")
+            elif act == "replace" and cont:
+                parts.append(f"✏️ {cont}")
+            elif act == "remove" and old:
+                parts.append(f"➖ {old}")
+        if parts:
+            return f"{label}: {'; '.join(parts)}\n"
+    # Single action
+    action = detail.get("action", "")
+    content = (detail.get("content") or "")[:100]
+    old_text = (detail.get("old_text") or "")[:100]
+    if action == "add" and content:
+        return f"{label} ➕ {content}\n"
+    if action == "replace" and content:
+        return f"{label} ✏️ {content}\n"
+    if action == "remove" and old_text:
+        return f"{label} ➖ {old_text}\n"
+    # Skill-specific
+    if is_skill:
+        change_raw = data.get("_change")
+        change = change_raw if isinstance(change_raw, dict) else {}
+        desc = (change.get("description") or "")[:120]
+        name = detail.get("name", "")
+        if desc:
+            return f"Skill '{name}': {desc}\n"
+    return f"{label}: {message}\n"
+
+
 def summarize_background_review_actions(
     review_messages: List[Dict],
     prior_snapshot: List[Dict],
@@ -235,12 +285,15 @@ def summarize_background_review_actions(
         if not verbose:
             if "created" in message_lower:
                 actions.append(message)
+                _diffs.append(_memory_detail(data, detail, tcid, message, call_details))
                 continue
             if "updated" in message_lower:
                 actions.append(message)
+                _diffs.append(_memory_detail(data, detail, tcid, message, call_details))
                 continue
             if is_skill and "patched" in message_lower:
                 actions.append(message)
+                _diffs.append(_memory_detail(data, detail, tcid, message, call_details))
                 continue
 
         if is_skill:
