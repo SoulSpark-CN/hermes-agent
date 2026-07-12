@@ -337,12 +337,6 @@ def execute_tool_calls_concurrent(agent, assistant_message, messages: list, effe
     for tool_call in tool_calls:
         function_name = tool_call.function.name
 
-        # Reset nudge counters
-        if function_name == "memory":
-            agent._turns_since_l0 = 0
-        elif function_name == "skill_manage":
-            agent._turns_since_l0 = 0
-
         try:
             function_args = json.loads(tool_call.function.arguments)
         except json.JSONDecodeError:
@@ -1060,12 +1054,6 @@ def execute_tool_calls_sequential(agent, assistant_message, messages: list, effe
             # Tool blocked by plugin or guardrail policy — skip counters,
             # callbacks, checkpointing, activity mutation, and real execution.
             pass
-        # Reset nudge counters when the relevant tool is actually used
-        elif function_name == "memory":
-            agent._turns_since_l0 = 0
-        elif function_name == "skill_manage":
-            agent._turns_since_l0 = 0
-
         if not agent.quiet_mode and getattr(agent, "tool_progress_mode", "all") != "off":
             display_args = _redact_tool_args_for_display(function_name, function_args) or function_args
             args_str = json.dumps(display_args, ensure_ascii=False)
