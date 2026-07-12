@@ -597,6 +597,16 @@ def _run_review_in_thread(
             agent._safe_print(
                 f"  💾 L0 review: {summary}"
             )
+            # Also print full diffs to terminal (zero token cost — daemon stdout)
+            _diff_log = os.path.expanduser("~/.hermes/logs/l0-latest.diff")
+            if os.path.exists(_diff_log):
+                try:
+                    with open(_diff_log, encoding="utf-8") as _df:
+                        _diff_text = _df.read().strip()
+                    if _diff_text:
+                        agent._safe_print(_diff_text)
+                except Exception:
+                    pass
             _bg_cb = agent.background_review_callback
             if _bg_cb:
                 try:

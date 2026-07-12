@@ -303,12 +303,12 @@ def test_background_review_summary_is_attributed_to_self_improvement_loop(monkey
     # the self-improvement review explicitly.
     assert len(captured_prints) == 1, captured_prints
     printed = captured_prints[0]
-    assert "Self-improvement review" in printed, printed
+    assert "L0 review" in printed, printed
     assert "Memory updated" in printed, printed
 
     # Gateway path gets the same prefix.
     assert len(captured_bg_callback) == 1
-    assert captured_bg_callback[0].startswith("💾 Self-improvement review:"), (
+    assert captured_bg_callback[0].startswith("💾 L0 review:"), (
         captured_bg_callback[0]
     )
 
