@@ -219,8 +219,8 @@ class TestSubdirectoryHintTracker:
         assert "Subdirectory context discovered:" in result
         assert "Project.md" in result
 
-    def test_truncation_of_large_hints(self, tmp_path):
-        """Hint files over the limit are truncated."""
+    def test_no_truncation_of_large_hints(self, tmp_path):
+        """Hint files are loaded in full — no truncation."""
         sub = tmp_path / "bigdir"
         sub.mkdir()
         (sub / "Project.md").write_text("x" * 20_000)
@@ -230,9 +230,9 @@ class TestSubdirectoryHintTracker:
             "read_file", {"path": str(sub / "file.py")}
         )
         assert result is not None
-        assert "truncated" in result.lower()
-        # Should be capped
-        assert len(result) < 20_000
+        assert "truncated" not in result.lower()
+        # Full content loaded (headers add a few chars)
+        assert len(result) > 20_000
 
     def test_empty_args(self, project):
         """Empty args should not crash."""
