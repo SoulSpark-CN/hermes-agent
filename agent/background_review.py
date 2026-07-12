@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from datetime import datetime
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -341,6 +342,7 @@ def summarize_background_review_actions(
         _log = os.path.expanduser("~/.hermes/logs/l0-latest.diff")
         os.makedirs(os.path.dirname(_log), exist_ok=True)
         with open(_log, "w", encoding="utf-8") as _df:
+            _df.write(f"# L0 review {datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
             _df.write("".join(_diffs) + "\n")
     return actions
 
