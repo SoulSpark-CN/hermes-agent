@@ -32,7 +32,7 @@ logger = logging.getLogger(__name__)
 
 # ---------------------------------------------------------------------------
 # Context file scanning — detect prompt injection / promptware in
-# Project.md, .hermes.md before they get injected into the system prompt.
+# Project.md, hermes.md before they get injected into the system prompt.
 #
 # Patterns live in ``tools/threat_patterns.py`` — the single source of truth
 # shared with the memory-tool scanner and the tool-result delimiter system.
@@ -75,8 +75,6 @@ def _find_git_root(start: Path) -> Optional[Path]:
     return None
 
 
-_HERMES_MD_NAMES = (".hermes.md", "HERMES.md", "Project.md")
-
 # Filesystem boundary for Project.md walk — stop at these directories
 _PROJECT_MD_STOP_DIRS = {"/", "/home", "/root", "/tmp", "/mnt", "/Users"}
 
@@ -100,32 +98,15 @@ def _find_project_md(cwd: Path) -> Optional[Path]:
 
 
 def _find_hermes_md(cwd: Path) -> Optional[Path]:
-    """Discover the nearest Project.md, .hermes.md or HERMES.md.
+    """Discover the nearest project constitution file.
 
-    Project.md has HIGHEST priority — it is the primary project constitution.
-    Falls back to .hermes.md / HERMES.md (git-root-bounded) if no Project.md.
+    Only Project.md is accepted — it is the sole project-level truth source.
+    hermes.md is the sole system-level truth source; AGENTS.md, CLAUDE.md,
+    .cursorrules, .hermes.md, and HERMES.md are intentionally NOT discovered.
 
-    Returns the first match, or None if nothing is found.
+    Returns the first Project.md found, or None.
     """
-    # Project.md takes priority — search it first (unconditional walk)
-    pmd = _find_project_md(cwd)
-    if pmd:
-        return pmd
-    
-    # Fallback: legacy .hermes.md / HERMES.md (git-root-bounded walk)
-    stop_at = _find_git_root(cwd)
-    current = cwd.resolve()
-
-    search_dirs = [current, *current.parents] if stop_at else [current]
-
-    for directory in search_dirs:
-        for name in _HERMES_MD_NAMES[:2]:
-            candidate = directory / name
-            if candidate.is_file():
-                return candidate
-        if stop_at and directory == stop_at:
-            break
-    return None
+    return _find_project_md(cwd)
 
 
 def _strip_yaml_frontmatter(content: str) -> str:
@@ -1771,7 +1752,7 @@ def build_nous_subscription_prompt(valid_tool_names: "set[str] | None" = None) -
 
 
 # =========================================================================
-# Context files (Project.md, .hermes.md, HERMES.md)
+# Context files (Project.md, hermes.md)
 # =========================================================================
 
 def _truncate_content(
@@ -1856,7 +1837,7 @@ def load_soul_md(context_length=None):
 
 
 def _load_hermes_md(cwd_path: Path, context_length: Optional[int] = None) -> str:
-    """.hermes.md / HERMES.md — walk to git root."""
+    """Project.md — walk up from cwd."""
     hermes_md_path = _find_hermes_md(cwd_path)
     if not hermes_md_path:
         return ""
@@ -1873,7 +1854,7 @@ def _load_hermes_md(cwd_path: Path, context_length: Optional[int] = None) -> str
         content = _scan_context_content(content, rel)
         result = f"## {rel}\n\n{content}"
         return _truncate_content(
-            result, ".hermes.md", context_length=context_length,
+            result, "Project.md", context_length=context_length,
             read_path=str(hermes_md_path),
         )
     except Exception as e:
@@ -1888,9 +1869,8 @@ def build_context_files_prompt(
 ) -> str:
     """Discover and load context files for the system prompt.
 
-    Priority (first found wins — only ONE project context type is loaded):
-      1. Project.md  (walk up unconditionally — primary project constitution)
-      2. .hermes.md / HERMES.md  (walk to git root — legacy)
+    Priority (first found wins):
+      1. Project.md  (walk up unconditionally — sole project constitution)
 
     hermes.md from HERMES_HOME is independent and always included when present.
 
