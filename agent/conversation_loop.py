@@ -797,6 +797,22 @@ def run_conversation(
                         _injections.append(_fenced)
                 if _plugin_user_context:
                     _injections.append(_plugin_user_context)
+                # L0: every 15 user turns, re-inject hermes.md at the end of the
+                # user message so the constitution's attention weight is refreshed.
+                # Does NOT touch system prompt — cache prefix stays warm.
+                _utc = getattr(agent, "_user_turn_count", 0)
+                if _utc > 0 and _utc % 15 == 0:
+                    try:
+                        from agent.prompt_builder import load_hermes_md
+                        _reminder = load_hermes_md()
+                        if _reminder:
+                            _injections.append(
+                                "⏰ 第 {} 轮 · 核心宪法复述（原文见 system prompt 开头，此处为注意力锚点）\n\n{}".format(
+                                    _utc, _reminder.strip()
+                                )
+                            )
+                    except Exception:
+                        pass
                 if _injections:
                     _base = api_msg.get("content", "")
                     if isinstance(_base, str):
