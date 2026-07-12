@@ -33,9 +33,6 @@ _HINT_FILENAMES = [
     "Project.md",
 ]
 
-# Maximum chars per hint file to prevent context bloat
-_MAX_HINT_CHARS = 8_000
-
 # Tool argument keys that typically contain file paths
 _PATH_ARG_KEYS = {"path", "file_path", "workdir"}
 
@@ -233,11 +230,6 @@ class SubdirectoryHintTracker:
                     continue
                 # Same security scan as startup context loading
                 content = _scan_context_content(content, filename)
-                if len(content) > _MAX_HINT_CHARS:
-                    content = (
-                        content[:_MAX_HINT_CHARS]
-                        + f"\n\n[...truncated {filename}: {len(content):,} chars total]"
-                    )
                 # Best-effort relative path for display
                 rel_path = str(hint_path)
                 try:
