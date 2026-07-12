@@ -173,6 +173,7 @@ def summarize_background_review_actions(
                 }
 
     actions: List[str] = []
+    _diffs: List[str] = []  # accumulated for ~/.hermes/logs/l0-latest.diff
     for msg in review_messages or []:
         if not isinstance(msg, dict) or msg.get("role") != "tool":
             continue
@@ -218,6 +219,8 @@ def summarize_background_review_actions(
                             _hint = f" — {'; '.join(_changed[:2])}"
                         elif _ctx:
                             _hint = f" — {_ctx[:60]}"
+                if _diff and isinstance(_diff, str):
+                    _diffs.append(f"\n=== {_f} ===\n{_diff}")
                 actions.append(f"📝 {_fname}{_hint}")
             continue
         message = data.get("message", "")
@@ -334,6 +337,11 @@ def summarize_background_review_actions(
             or "Entry added" in message
         ):
             actions.append(f"{label} updated")
+    if _diffs:
+        _log = os.path.expanduser("~/.hermes/logs/l0-latest.diff")
+        os.makedirs(os.path.dirname(_log), exist_ok=True)
+        with open(_log, "w", encoding="utf-8") as _df:
+            _df.write("".join(_diffs) + "\n")
     return actions
 
 
