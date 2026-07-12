@@ -2725,8 +2725,8 @@ def run_job(
 
     # Per-job working directory.  When set (and validated at create/update
     # time), we point TERMINAL_CWD at it so:
-    #   - build_context_files_prompt() picks up AGENTS.md / CLAUDE.md /
-    #     .cursorrules from the job's project dir, AND
+    #   - build_context_files_prompt() picks up Project.md / .hermes.md
+    #     from the job's project dir, AND
     #   - the terminal, file, and code-exec tools run commands from there.
     #
     # os.environ["TERMINAL_CWD"] is process-global, so this override is
@@ -3064,7 +3064,7 @@ def run_job(
             quiet_mode=True,
             # Cron jobs should always inherit the user's SOUL.md identity from
             # HERMES_HOME. When a workdir is configured, also inject project
-            # context files (AGENTS.md / CLAUDE.md / .cursorrules) from there.
+            # context files (Project.md / .hermes.md) from there.
             # Without a workdir, keep cwd context discovery disabled.
             skip_context_files=not bool(_job_workdir),
             load_soul_identity=True,

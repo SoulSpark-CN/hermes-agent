@@ -14,7 +14,7 @@ Three tiers are joined with ``\\n\\n``:
   enforcement guidance + per-model operational guidance, skills prompt,
   alibaba model-name workaround, environment hints, platform hints.
 * ``context``  — caller-supplied ``system_message`` plus context files
-  (AGENTS.md / .cursorrules / etc.) discovered under ``TERMINAL_CWD``.
+  (Project.md / .hermes.md) discovered under ``TERMINAL_CWD``.
 * ``volatile`` — memory snapshot, USER.md profile, external memory
   provider block, timestamp/session/model/provider line.
 
@@ -149,7 +149,7 @@ def build_system_prompt_parts(agent: Any, system_message: Optional[str] = None) 
       * ``stable``   — identity, tool guidance, skills prompt,
         environment hints, platform hints, model-family operational
         guidance.
-      * ``context``  — context files (AGENTS.md, .cursorrules, etc.)
+      * ``context``  — context files (Project.md, .hermes.md)
         and caller-supplied system_message.
       * ``volatile`` — memory snapshot, user profile, external
         memory provider block, timestamp line.

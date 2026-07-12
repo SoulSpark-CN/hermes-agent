@@ -543,16 +543,31 @@ def _run_review_in_thread(
         if actions:
             summary = " · ".join(dict.fromkeys(actions))
             agent._safe_print(
-                f"  💾 Self-improvement review: {summary}"
+                f"  💾 L0 review: {summary}"
             )
             _bg_cb = agent.background_review_callback
             if _bg_cb:
                 try:
                     _bg_cb(
-                        f"💾 Self-improvement review: {summary}"
+                        f"💾 L0 review: {summary}"
                     )
                 except Exception:
                     pass
+        else:
+            agent._safe_print(
+                f"  💾 L0 review: no changes needed"
+            )
+
+        # Record L0 review in state.db
+        try:
+            _sdb = getattr(agent, "_session_db", None)
+            if _sdb:
+                _sdb.insert_l0_review(
+                    session_id=agent.session_id,
+                    actions=actions,
+                )
+        except Exception:
+            pass
 
     except Exception as e:
         logger.warning("Background memory/skill review failed: %s", e)

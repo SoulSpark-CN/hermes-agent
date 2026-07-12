@@ -23,8 +23,48 @@ keep the exact logger name (``"agent.conversation_loop"``).
 from __future__ import annotations
 
 import os
+import subprocess
+from pathlib import Path
 
 from agent.codex_responses_adapter import _summarize_user_message_for_log
+
+
+def _capture_git_diff(cwd: str = None) -> list:
+    """Run `git diff --stat` and return parsed file change list.
+
+    Returns list of dicts: ``[{"path": "a.py", "added": 8, "removed": 1}]``.
+    Returns empty list if not in a git repo or git fails.
+    """
+    try:
+        workdir = Path(cwd) if cwd else Path.cwd()
+        # Include staged + unstaged changes, relative to repo root
+        r = subprocess.run(
+            ["git", "-C", str(workdir), "diff", "--stat", "HEAD"],
+            capture_output=True, text=True, timeout=10,
+        )
+        if r.returncode != 0 or not r.stdout.strip():
+            return []
+        files = []
+        for line in r.stdout.strip().split("\n"):
+            # Format: " path/to/file.py | 8 +-"
+            # Last line is summary: " 12 files changed, 108 insertions(+), 169 deletions(-)"
+            if "files changed" in line or "file changed" in line:
+                continue
+            parts = line.rsplit("|", 1)
+            if len(parts) != 2:
+                continue
+            filepath = parts[0].strip()
+            stats = parts[1].strip()
+            added, removed = 0, 0
+            for token in stats.split():
+                if token.endswith("+") or token.startswith("+"):
+                    added += 1
+                elif token.endswith("-") or token.startswith("-"):
+                    removed += 1
+            files.append({"path": filepath, "added": added, "removed": removed})
+        return files
+    except Exception:
+        return []
 
 
 def finalize_turn(
@@ -453,6 +493,19 @@ def finalize_turn(
 
     # L0 Constitution Registry: trigger review every 5 turns
     _should_review_l0 = _should_review_memory  # unified trigger from turn_context
+
+    # Capture file changes from git for session audit
+    _files_changed = []
+    if not interrupted and final_response:
+        try:
+            _cwd = getattr(agent, "cwd", None) or os.getcwd()
+            _files_changed = _capture_git_diff(cwd=_cwd)
+            if _files_changed and agent._session_db:
+                agent._session_db.set_files_changed(
+                    agent.session_id, _files_changed, cwd=_cwd
+                )
+        except Exception:
+            pass
 
     # External memory provider: sync the completed turn + queue next prefetch.
     agent._sync_external_memory_for_turn(

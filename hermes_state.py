@@ -722,6 +722,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     cache_read_tokens INTEGER DEFAULT 0,
     cache_write_tokens INTEGER DEFAULT 0,
     reasoning_tokens INTEGER DEFAULT 0,
+    files_changed TEXT,
     cwd TEXT,
     git_branch TEXT,
     git_repo_root TEXT,
@@ -787,12 +788,34 @@ CREATE TABLE IF NOT EXISTS compression_locks (
     expires_at REAL NOT NULL
 );
 
+CREATE TABLE IF NOT EXISTS session_files (
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    file_path TEXT NOT NULL,
+    change_type TEXT NOT NULL,
+    lines_added INTEGER DEFAULT 0,
+    lines_removed INTEGER DEFAULT 0,
+    PRIMARY KEY (session_id, file_path)
+);
+
+CREATE TABLE IF NOT EXISTS l0_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    session_id TEXT NOT NULL REFERENCES sessions(id),
+    actions_summary TEXT,
+    hermes_delta TEXT,
+    memory_delta TEXT,
+    skill_delta TEXT,
+    created_at REAL NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_sessions_source ON sessions(source);
 CREATE INDEX IF NOT EXISTS idx_sessions_source_id ON sessions(source, id);
 CREATE INDEX IF NOT EXISTS idx_sessions_parent ON sessions(parent_session_id);
 CREATE INDEX IF NOT EXISTS idx_sessions_started ON sessions(started_at DESC);
 CREATE INDEX IF NOT EXISTS idx_messages_session ON messages(session_id, timestamp);
 CREATE INDEX IF NOT EXISTS idx_compression_locks_expires ON compression_locks(expires_at);
+CREATE INDEX IF NOT EXISTS idx_session_files_session ON session_files(session_id);
+CREATE INDEX IF NOT EXISTS idx_l0_reviews_session ON l0_reviews(session_id);
+CREATE INDEX IF NOT EXISTS idx_l0_reviews_created ON l0_reviews(created_at DESC);
 """
 
 # Indexes that reference columns added in later schema versions must be
@@ -2501,6 +2524,68 @@ class SessionDB:
         )
         def _do(conn):
             conn.execute(sql, params)
+        self._execute_write(_do)
+
+    def set_files_changed(
+        self, session_id: str, file_list: list, cwd: str = None
+    ) -> None:
+        """Set files_changed JSON on a session row and populate session_files.
+
+        ``file_list`` is a list of dicts: ``[{"path": "a.py", "added": 8, "removed": 1}]``
+        Paths are stored relative to *cwd* (or absolute if *cwd* is None).
+        """
+        if not session_id or not file_list:
+            return
+        import json as _json
+
+        files_json = _json.dumps(file_list, ensure_ascii=False)
+
+        def _do(conn):
+            conn.execute(
+                "UPDATE sessions SET files_changed = ? WHERE id = ?",
+                (files_json, session_id),
+            )
+            for f in file_list:
+                path = f.get("path", "")
+                if cwd and not path.startswith("/"):
+                    path = str(Path(cwd) / path)
+                conn.execute(
+                    """INSERT OR REPLACE INTO session_files
+                       (session_id, file_path, change_type, lines_added, lines_removed)
+                       VALUES (?, ?, 'modified', ?, ?)""",
+                    (session_id, path, f.get("added", 0), f.get("removed", 0)),
+                )
+
+        self._execute_write(_do)
+
+    def insert_l0_review(
+        self,
+        session_id: str,
+        actions: list = None,
+        hermes_before: str = None,
+        hermes_after: str = None,
+        memory_before: str = None,
+        memory_after: str = None,
+        skill_changes: list = None,
+    ) -> None:
+        """Record an L0 constitution review in the l0_reviews table."""
+        if not session_id:
+            return
+        import json as _json
+
+        actions_summary = _json.dumps(actions or [], ensure_ascii=False)
+        hermes_delta = _json.dumps({"before": hermes_before, "after": hermes_after} if hermes_before else {}, ensure_ascii=False)
+        memory_delta = _json.dumps({"before": memory_before, "after": memory_after} if memory_before else {}, ensure_ascii=False)
+        skill_delta = _json.dumps(skill_changes or [], ensure_ascii=False)
+
+        def _do(conn):
+            conn.execute(
+                """INSERT INTO l0_reviews
+                   (session_id, actions_summary, hermes_delta, memory_delta, skill_delta, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?)""",
+                (session_id, actions_summary, hermes_delta, memory_delta, skill_delta, time.time()),
+            )
+
         self._execute_write(_do)
 
     def ensure_session(

@@ -453,8 +453,6 @@ def run_codex_app_server_turn(
                 )
 
 
-    # L0 turn counter — codex path mirrors the chat_completions path
-    agent._turns_since_l0 = getattr(agent, "_turns_since_l0", 0) + 1
     _record_codex_app_server_compaction(agent, turn)
     usage_result = _record_codex_app_server_usage(agent, turn)
     api_calls = 1

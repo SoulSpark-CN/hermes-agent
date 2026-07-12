@@ -1,14 +1,17 @@
 """Progressive subdirectory hint discovery.
 
 As the agent navigates into subdirectories via tool calls (read_file, terminal,
-search_files, etc.), this module discovers and loads project context files
-(AGENTS.md, CLAUDE.md, .cursorrules) from those directories.  Discovered hints
-are appended to the tool result so the model gets relevant context at the moment
-it starts working in a new area of the codebase.
+search_files, etc.), this module discovers and loads Project.md from those
+directories.  Discovered hints are appended to the tool result so the model
+gets relevant context at the moment it starts working in a new area.
 
 This complements the startup context loading in ``prompt_builder.py`` which only
 loads from the CWD.  Subdirectory hints are discovered lazily and injected into
 the conversation without modifying the system prompt (preserving prompt caching).
+
+Only Project.md is accepted. hermes.md is the sole system-level truth source;
+Project.md is the sole project-level truth source. AGENTS.md, CLAUDE.md, and
+.cursorrules are intentionally NOT discovered.
 
 Inspired by Block/goose's SubdirectoryHintTracker.
 """
@@ -23,13 +26,11 @@ from agent.prompt_builder import _scan_context_content
 
 logger = logging.getLogger(__name__)
 
-# Context files to look for in subdirectories, in priority order.
-# Same filenames as prompt_builder.py but we load ALL found (not first-wins)
-# since different subdirectories may use different conventions.
+# Context files to look for in subdirectories.
+# Only Project.md is accepted — hermes.md is the sole system-level truth source,
+# Project.md is the sole project-level truth source. No third-party formats.
 _HINT_FILENAMES = [
-    "AGENTS.md", "agents.md",
-    "CLAUDE.md", "claude.md",
-    ".cursorrules",
+    "Project.md",
 ]
 
 # Maximum chars per hint file to prevent context bloat
@@ -123,7 +124,7 @@ class SubdirectoryHintTracker:
         Walks up from the resolved directory toward the filesystem root,
         stopping at the first directory already in ``_loaded_dirs`` (or after
         ``_MAX_ANCESTOR_WALK`` levels).  This ensures that reading
-        ``project/src/main.py`` discovers ``project/AGENTS.md`` even when
+        ``project/src/main.py`` discovers ``project/Project.md`` even when
         ``project/src/`` has no hint files of its own.
         """
         try:
@@ -170,8 +171,8 @@ class SubdirectoryHintTracker:
         """Check if path is a valid directory to scan for hints.
 
         Only allow subdirectories within the working directory tree.
-        This prevents loading AGENTS.md from outside the active workspace
-        (e.g. ~/.codex/AGENTS.md, ~/.claude/CLAUDE.md), which causes
+        This prevents loading Project.md from outside the active workspace
+        (e.g. ~/.codex/Project.md), which causes
         cross-agent context contamination and instruction mixup.
         """
         try:

@@ -11,30 +11,30 @@ from agent.subdirectory_hints import SubdirectoryHintTracker
 def project(tmp_path):
     """Create a mock project tree with hint files in subdirectories."""
     # Root — already loaded at startup
-    (tmp_path / "AGENTS.md").write_text("Root project instructions")
+    (tmp_path / "Project.md").write_text("Root project instructions")
 
-    # backend/ — has its own AGENTS.md
+    # backend/ — has its own Project.md
     backend = tmp_path / "backend"
     backend.mkdir()
-    (backend / "AGENTS.md").write_text("Backend-specific instructions:\n- Use FastAPI\n- Always add type hints")
+    (backend / "Project.md").write_text("Backend-specific instructions:\n- Use FastAPI\n- Always add type hints")
 
     # backend/src/ — no hints
     (backend / "src").mkdir()
     (backend / "src" / "main.py").write_text("print('hello')")
 
-    # frontend/ — has CLAUDE.md
+    # frontend/ — has Project.md
     frontend = tmp_path / "frontend"
     frontend.mkdir()
-    (frontend / "CLAUDE.md").write_text("Frontend rules:\n- Use TypeScript\n- No any types")
+    (frontend / "Project.md").write_text("Frontend rules:\n- Use TypeScript\n- No any types")
 
     # docs/ — no hints
     (tmp_path / "docs").mkdir()
     (tmp_path / "docs" / "README.md").write_text("Documentation")
 
-    # deep/nested/path/ — has .cursorrules
+    # deep/nested/path/ — has Project.md
     deep = tmp_path / "deep" / "nested" / "path"
     deep.mkdir(parents=True)
-    (deep / ".cursorrules").write_text("Cursor rules for nested path")
+    (deep / "Project.md").write_text("Deep nested project rules")
 
     return tmp_path
 
@@ -46,26 +46,26 @@ class TestSubdirectoryHintTracker:
         """Working dir is pre-marked as loaded (startup handles it)."""
         tracker = SubdirectoryHintTracker(working_dir=str(project))
         # Reading a file in the root should NOT trigger hints
-        result = tracker.check_tool_call("read_file", {"path": str(project / "AGENTS.md")})
+        result = tracker.check_tool_call("read_file", {"path": str(project / "Project.md")})
         assert result is None
 
-    def test_discovers_agents_md_via_ancestor_walk(self, project):
-        """Reading backend/src/main.py discovers backend/AGENTS.md via ancestor walk."""
+    def test_discovers_project_md_via_ancestor_walk(self, project):
+        """Reading backend/src/main.py discovers backend/Project.md via ancestor walk."""
         tracker = SubdirectoryHintTracker(working_dir=str(project))
         result = tracker.check_tool_call(
             "read_file", {"path": str(project / "backend" / "src" / "main.py")}
         )
-        # backend/src/ has no hints, but ancestor walk finds backend/AGENTS.md
+        # backend/src/ has no hints, but ancestor walk finds backend/Project.md
         assert result is not None
         assert "Backend-specific instructions" in result
         # Second read in same subtree should not re-trigger
         result2 = tracker.check_tool_call(
-            "read_file", {"path": str(project / "backend" / "AGENTS.md")}
+            "read_file", {"path": str(project / "backend" / "Project.md")}
         )
         assert result2 is None  # backend/ already loaded
 
-    def test_discovers_claude_md(self, project):
-        """Frontend CLAUDE.md should be discovered."""
+    def test_discovers_project_md_in_subdir(self, project):
+        """Frontend Project.md should be discovered."""
         tracker = SubdirectoryHintTracker(working_dir=str(project))
         result = tracker.check_tool_call(
             "read_file", {"path": str(project / "frontend" / "index.ts")}
@@ -136,7 +136,7 @@ class TestSubdirectoryHintTracker:
         parent = tmp_path.parent
         other_project = parent / "other"
         other_project.mkdir(exist_ok=True)
-        (other_project / "AGENTS.md").write_text("Other project rules")
+        (other_project / "Project.md").write_text("Other project rules")
         tracker = SubdirectoryHintTracker(working_dir=str(project))
         result = tracker.check_tool_call(
             "read_file", {"path": str(other_project / "file.py")}
@@ -145,15 +145,15 @@ class TestSubdirectoryHintTracker:
         assert result is None
 
     def test_outside_working_dir_absolute_path_rejected(self, tmp_path, project):
-        """Absolute paths like ~/.codex/AGENTS.md are rejected."""
+        """Absolute paths like ~/.codex/Project.md are rejected."""
         # Create a directory at the parent level of project, simulating ~/.codex
         parent = tmp_path.parent
         outside_dir = parent / ".test-codex"
         outside_dir.mkdir(exist_ok=True)
-        (outside_dir / "AGENTS.md").write_text("Codex contamination rules")
+        (outside_dir / "Project.md").write_text("Outside project rules")
         tracker = SubdirectoryHintTracker(working_dir=str(project))
         result = tracker.check_tool_call(
-            "read_file", {"path": str(outside_dir / "AGENTS.md")}
+            "read_file", {"path": str(outside_dir / "Project.md")}
         )
         # Reading a hint file outside working_dir — should NOT load hints
         assert result is None
@@ -177,18 +177,18 @@ class TestSubdirectoryHintTracker:
         parent = tmp_path.parent
         sibling = parent / "sibling-repo"
         sibling.mkdir(exist_ok=True)
-        (sibling / "AGENTS.md").write_text("Sibling repo rules")
-        # Create a .cursorrules in the deep/nested/very dir so ancestor walk
+        (sibling / "Project.md").write_text("Sibling repo rules")
+        # Create a Project.md in the deep/nested/very dir so ancestor walk
         # discovers it (fixture's deep/nested/path is NOT an ancestor of very/deep)
-        (deep_dir / ".cursorrules").write_text("Deep cursorrules")
+        (deep_dir / "Project.md").write_text("Deep nested rules")
         tracker = SubdirectoryHintTracker(working_dir=str(project))
         result = tracker.check_tool_call(
             "read_file", {"path": str(deep_dir / "file.py")}
         )
-        # Should discover deep cursorrules from the file's own directory
+        # Should discover deep Project.md from the file's own directory
         # but NOT sibling repo hints
         assert result is not None
-        assert "Deep cursorrules" in result
+        assert "Deep nested rules" in result
         assert "Sibling repo rules" not in result
 
     def test_workdir_arg(self, project):
@@ -200,14 +200,14 @@ class TestSubdirectoryHintTracker:
         assert result is not None
         assert "Frontend rules" in result
 
-    def test_deeply_nested_cursorrules(self, project):
-        """Deeply nested .cursorrules should be discovered."""
+    def test_deeply_nested_project_md(self, project):
+        """Deeply nested Project.md should be discovered."""
         tracker = SubdirectoryHintTracker(working_dir=str(project))
         result = tracker.check_tool_call(
             "read_file", {"path": str(project / "deep" / "nested" / "path" / "file.py")}
         )
         assert result is not None
-        assert "Cursor rules for nested path" in result
+        assert "Deep nested project rules" in result
 
     def test_hint_format_includes_path(self, project):
         """Discovered hints should indicate which file they came from."""
@@ -217,13 +217,13 @@ class TestSubdirectoryHintTracker:
         )
         assert result is not None
         assert "Subdirectory context discovered:" in result
-        assert "AGENTS.md" in result
+        assert "Project.md" in result
 
     def test_truncation_of_large_hints(self, tmp_path):
         """Hint files over the limit are truncated."""
         sub = tmp_path / "bigdir"
         sub.mkdir()
-        (sub / "AGENTS.md").write_text("x" * 20_000)
+        (sub / "Project.md").write_text("x" * 20_000)
 
         tracker = SubdirectoryHintTracker(working_dir=str(tmp_path))
         result = tracker.check_tool_call(
