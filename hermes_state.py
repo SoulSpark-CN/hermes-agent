@@ -804,6 +804,7 @@ CREATE TABLE IF NOT EXISTS l0_reviews (
     hermes_delta TEXT,
     memory_delta TEXT,
     skill_delta TEXT,
+    rationale TEXT,
     created_at REAL NOT NULL
 );
 
@@ -2567,6 +2568,7 @@ class SessionDB:
         memory_before: str = None,
         memory_after: str = None,
         skill_changes: list = None,
+        rationale: str = None,
     ) -> None:
         """Record an L0 constitution review in the l0_reviews table."""
         if not session_id:
@@ -2581,9 +2583,9 @@ class SessionDB:
         def _do(conn):
             conn.execute(
                 """INSERT INTO l0_reviews
-                   (session_id, actions_summary, hermes_delta, memory_delta, skill_delta, created_at)
-                   VALUES (?, ?, ?, ?, ?, ?)""",
-                (session_id, actions_summary, hermes_delta, memory_delta, skill_delta, time.time()),
+                   (session_id, actions_summary, hermes_delta, memory_delta, skill_delta, rationale, created_at)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (session_id, actions_summary, hermes_delta, memory_delta, skill_delta, rationale or "", time.time()),
             )
 
         self._execute_write(_do)

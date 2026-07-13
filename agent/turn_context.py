@@ -310,7 +310,7 @@ def build_turn_context(
         agent._turns_since_l0 = 0
     else:
         agent._turns_since_l0 += 1
-        if agent._turns_since_l0 >= 5:
+        if agent._turns_since_l0 >= 10:
             should_review_memory = True
             agent._turns_since_l0 = 0
 

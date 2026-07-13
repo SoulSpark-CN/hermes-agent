@@ -35,11 +35,24 @@ def _run_ddgs_search(query: str, safe_limit: int) -> list[dict[str, Any]]:
     spawning a real multi-second worker thread. ``DDGS(timeout=...)`` bounds
     each individual HTTP request; the overall wall-clock cap is enforced by
     the caller via a future timeout.
+
+    Reads ``HTTP_PROXY``/``HTTPS_PROXY`` from the environment and passes them
+    to DDGS so searches work behind a proxy (e.g. WSL2 with Clash VPN).
     """
+    import os
     from ddgs import DDGS  # type: ignore
 
+    # Resolve proxy from environment (ddgs doesn't read env vars automatically)
+    proxy = os.environ.get("HTTPS_PROXY") or os.environ.get("HTTP_PROXY") or \
+            os.environ.get("https_proxy") or os.environ.get("http_proxy") or None
+
+    kwargs: dict[str, Any] = {"timeout": 10}
+    if proxy:
+        kwargs["proxy"] = proxy
+        logger.debug("DDGS using proxy: %s", proxy[:30] + "...")
+
     results: list[dict[str, Any]] = []
-    with DDGS(timeout=10) as client:
+    with DDGS(**kwargs) as client:
         for i, hit in enumerate(client.text(query, max_results=safe_limit)):
             if i >= safe_limit:
                 break

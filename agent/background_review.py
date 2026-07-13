@@ -647,6 +647,20 @@ def _run_review_in_thread(
             )
             actions = []
 
+        # Extract the review agent's final assistant message as rationale.
+        # The review agent produces a human-readable report (step 6) whose
+        # natural-language reasoning is currently discarded by the
+        # tool-call-only summarizer.  Preserve it verbatim so future
+        # humans (and future review agents) can understand WHY each
+        # constitutional change was made.
+        rationale = ""
+        for msg in reversed(review_messages):
+            if isinstance(msg, dict) and msg.get("role") == "assistant":
+                content = msg.get("content", "")
+                if content and isinstance(content, str):
+                    rationale = content.strip()
+                    break
+
         if actions:
             summary = " · ".join(dict.fromkeys(actions))
             agent._safe_print(
@@ -682,6 +696,7 @@ def _run_review_in_thread(
                 _sdb.insert_l0_review(
                     session_id=agent.session_id,
                     actions=actions,
+                    rationale=rationale,
                 )
         except Exception:
             pass
