@@ -301,7 +301,8 @@ def build_turn_context(
     # Preserve the original user message (no nudge injection).
     original_user_message = persist_user_message if persist_user_message is not None else user_message
 
-    # L0 Constitution Registry: increment turn counter, trigger review at 5 turns.
+    # L0 Constitution Registry: increment turn counter, trigger review at
+    # N turns (N read from registry YAML frontmatter, defaults to 10).
     # Manual trigger: "跑L0" / "L0审查" forces review this turn (same spawn path as auto).
     should_review_memory = False
     _msg_lower = (original_user_message or user_message or "").lower()
@@ -310,7 +311,10 @@ def build_turn_context(
         agent._turns_since_l0 = 0
     else:
         agent._turns_since_l0 += 1
-        if agent._turns_since_l0 >= 10:
+        from agent.background_review import _load_l0_registry_config
+        _l0_cfg = _load_l0_registry_config()
+        _trigger_turns = _l0_cfg.get("trigger_turns", 10)
+        if agent._turns_since_l0 >= _trigger_turns:
             should_review_memory = True
             agent._turns_since_l0 = 0
 

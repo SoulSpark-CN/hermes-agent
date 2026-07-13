@@ -516,7 +516,8 @@ def finalize_turn(
     # Clear stream callback so it doesn't leak into future calls
     agent._stream_callback = None
 
-    # L0 Constitution Registry: trigger review every 5 turns
+    # L0 Constitution Registry: trigger review based on turn count
+    # (trigger_turns read from constitution-registry.md YAML frontmatter)
     _should_review_l0 = _should_review_memory  # unified trigger from turn_context
 
     # Capture file changes from git for session audit

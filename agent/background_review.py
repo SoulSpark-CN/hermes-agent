@@ -77,6 +77,50 @@ def _load_l0_review_prompt() -> str:
         return _FALLBACK
 
 
+def _load_l0_registry_config() -> Dict[str, Any]:
+    """Parse structured config from the constitution registry YAML frontmatter.
+
+    Returns a dict with keys like ``trigger_turns``, ``hermes_md_max_chars``,
+    ``memory_max_chars``.  Falls back to hardcoded defaults when the registry
+    is missing or the YAML is unparseable.
+    """
+    _DEFAULTS = {
+        "trigger_turns": 10,
+        "hermes_md_max_chars": 20000,
+        "memory_max_chars": 2200,
+    }
+    from hermes_cli.config import get_hermes_home
+
+    registry_path = get_hermes_home() / "constitution-registry.md"
+    if not registry_path.exists():
+        return dict(_DEFAULTS)
+    try:
+        content = registry_path.read_text(encoding="utf-8")
+        if not content.startswith("---"):
+            return dict(_DEFAULTS)
+        # Extract YAML between first two --- markers
+        end_marker = content.index("\n---", 3)
+        yaml_str = content[3:end_marker].strip()
+        result = dict(_DEFAULTS)
+        for line in yaml_str.split("\n"):
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            if ":" in line:
+                key, _, val = line.partition(":")
+                key = key.strip()
+                val = val.split("#")[0].strip()  # strip inline comments
+                if key in _DEFAULTS and val:
+                    try:
+                        result[key] = int(val)
+                    except ValueError:
+                        pass
+        return result
+    except Exception as e:
+        logger.debug("Failed to parse registry config: %s", e)
+        return dict(_DEFAULTS)
+
+
 # ---------------------------------------------------------------------------
 # Background-review aux-model selector + routed digest.
 #
@@ -969,6 +1013,32 @@ def _run_review_in_thread(
                 if content and isinstance(content, str):
                     rationale = content.strip()
                     break
+
+        # Self-change alert: detect if the review fork attempted to write
+        # to constitution-registry.md (blocked by file_tools write guard).
+        # Surface this in l0_reviews so the user knows the fork tried to
+        # modify its own constitution.
+        _reg_alert = ""
+        for msg in review_messages:
+            if not isinstance(msg, dict) or msg.get("role") != "tool":
+                continue
+            _tc = msg.get("content", "")
+            if isinstance(_tc, str) and "constitution-registry.md" in _tc:
+                # Check that it's a "refusing to write" error, not a read
+                if "refusing" in _tc.lower() or "blocked" in _tc.lower():
+                    _reg_alert = (
+                        "[REGISTRY-SELF-CHANGE-ALERT] "
+                        "The L0 review fork attempted to modify "
+                        "constitution-registry.md — blocked by code guard. "
+                        "If the registry needs updating, do it manually."
+                    )
+                    logger.warning(
+                        "L0 review attempted to modify constitution-registry.md "
+                        "(blocked by write guard)"
+                    )
+                    break
+        if _reg_alert:
+            rationale = _reg_alert + "\n" + rationale
 
         if actions:
             summary = " · ".join(dict.fromkeys(actions))
