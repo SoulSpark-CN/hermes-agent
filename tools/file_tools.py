@@ -691,7 +691,7 @@ def _check_sensitive_path(filepath: str, task_id: str = "default") -> str | None
     # the human user should edit; LLM-driven changes to this file would
     # create a recursive self-modification feedback loop.
     from hermes_constants import get_hermes_home as _gethome
-    _registry = str(_gethome() / "constitution-registry.md")
+    _registry = str(_gethome().resolve() / "constitution-registry.md")
     if resolved == _registry or normalized == _registry:
         _reg_err = (
             f"Refusing to write to constitution-registry.md: {filepath}\n"

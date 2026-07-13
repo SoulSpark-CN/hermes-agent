@@ -112,7 +112,10 @@ def _load_l0_registry_config() -> Dict[str, Any]:
                 val = val.split("#")[0].strip()  # strip inline comments
                 if key in _DEFAULTS and val:
                     try:
-                        result[key] = int(val)
+                        parsed = int(val)
+                        if key == "trigger_turns":
+                            parsed = max(1, parsed)  # minimum 1 turn
+                        result[key] = parsed
                     except ValueError:
                         pass
         return result
