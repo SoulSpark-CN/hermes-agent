@@ -318,12 +318,17 @@ def build_turn_context(
             should_review_memory = True
             agent._turns_since_l0 = 0
 
-    # Persist counter to disk (survives /new and process restart)
-    from agent.background_review import save_l0_state
+    # Persist counter to disk (survives /new and process restart).
+    # last_review_at/status: prefer live agent attrs (set by completed review),
+    # fall back to existing disk state so they survive across sessions.
+    from agent.background_review import save_l0_state, load_l0_state
+    _existing = load_l0_state()
+    _lra = getattr(agent, "_l0_last_review_at", None)
+    _lrs = getattr(agent, "_l0_last_review_status", None)
     save_l0_state({
         "turns_since_review": agent._turns_since_l0,
-        "last_review_at": getattr(agent, "_l0_last_review_at", None),
-        "last_review_status": getattr(agent, "_l0_last_review_status", None),
+        "last_review_at": _lra if _lra else _existing.get("last_review_at"),
+        "last_review_status": _lrs if _lrs else _existing.get("last_review_status"),
     })
 
     # Add user message.

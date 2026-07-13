@@ -1000,46 +1000,6 @@ def _run_review_in_thread(
             )
             actions = []
 
-        # Extract the review agent's final assistant message as rationale.
-        # The review agent produces a human-readable report whose natural-
-        # language reasoning is currently discarded by the tool-call-only
-        # summarizer.  Preserve it verbatim so future humans (and future
-        # review agents) can understand WHY each constitutional change was
-        # made.
-        rationale = ""
-        for msg in reversed(review_messages):
-            if isinstance(msg, dict) and msg.get("role") == "assistant":
-                content = msg.get("content", "")
-                if content and isinstance(content, str):
-                    rationale = content.strip()
-                    break
-
-        # Self-change alert: detect if the review fork attempted to write
-        # to constitution-registry.md (blocked by file_tools write guard).
-        # Surface this in l0_reviews so the user knows the fork tried to
-        # modify its own constitution.
-        _reg_alert = ""
-        for msg in review_messages:
-            if not isinstance(msg, dict) or msg.get("role") != "tool":
-                continue
-            _tc = msg.get("content", "")
-            if isinstance(_tc, str) and "constitution-registry.md" in _tc:
-                # Check that it's a "refusing to write" error, not a read
-                if "refusing" in _tc.lower() or "blocked" in _tc.lower():
-                    _reg_alert = (
-                        "[REGISTRY-SELF-CHANGE-ALERT] "
-                        "The L0 review fork attempted to modify "
-                        "constitution-registry.md — blocked by code guard. "
-                        "If the registry needs updating, do it manually."
-                    )
-                    logger.warning(
-                        "L0 review attempted to modify constitution-registry.md "
-                        "(blocked by write guard)"
-                    )
-                    break
-        if _reg_alert:
-            rationale = _reg_alert + "\n" + rationale
-
         if actions:
             summary = " · ".join(dict.fromkeys(actions))
             agent._safe_print(
@@ -1084,22 +1044,19 @@ def _run_review_in_thread(
                 f"  💾 L0 review: no changes needed"
             )
 
-        # Record L0 review in state.db for long-term archival.
-        # rationale carries the review agent's natural-language report
-        # (trigger reasons, trade-offs) — critical for future humans
-        # and future review agents to understand WHY each change was made.
+        # Record L0 review in state.db.
         try:
             _sdb = getattr(agent, "_session_db", None)
             if _sdb:
                 _sdb.insert_l0_review(
                     session_id=agent.session_id,
                     actions=actions,
-                    rationale=rationale,
                 )
         except Exception:
             pass
 
-        # Mark review as cleanly completed in l0-state.json
+        # Mark review as cleanly completed in l0-state.json.
+        # Also set agent attrs so turn_context.py does not overwrite them.
         import time as _time
         _ts = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())
         _state = load_l0_state()
@@ -1107,6 +1064,8 @@ def _run_review_in_thread(
         _state["last_review_status"] = "ok"
         _state["turns_since_review"] = getattr(agent, "_turns_since_l0", 0)
         save_l0_state(_state)
+        agent._l0_last_review_at = _ts
+        agent._l0_last_review_status = "ok"
 
     except Exception as e:
         logger.warning("Background memory/skill review failed: %s", e)
