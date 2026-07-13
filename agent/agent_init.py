@@ -1341,6 +1341,7 @@ def init_agent(
     # Persistent memory (MEMORY.md) -- loaded from disk
     agent._memory_store = None
     agent._memory_enabled = False
+    agent._user_profile_enabled = False
     # L0 counter: restore from disk so it survives /new and process restart
     _l0_state = load_l0_state()
     agent._turns_since_l0 = _l0_state.get("turns_since_review", 0)
@@ -1355,6 +1356,7 @@ def init_agent(
         try:
             mem_config = _agent_cfg.get("memory", {})
             agent._memory_enabled = mem_config.get("memory_enabled", False)
+            agent._user_profile_enabled = mem_config.get("user_profile_enabled", False)
             if agent._memory_enabled:
                 from tools.memory_tool import MemoryStore
                 agent._memory_store = MemoryStore(
