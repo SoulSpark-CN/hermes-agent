@@ -25,7 +25,56 @@ from typing import Any, Dict, List, Optional
 
 from agent.thread_scoped_output import thread_scoped_silence
 
+from pathlib import Path
+
 logger = logging.getLogger(__name__)
+
+
+# ── L0 state persistence (survives /new and process restart) ──
+
+_L0_STATE_PATH = Path(os.path.expanduser("~/.hermes/l0-state.json"))
+
+
+def load_l0_state() -> Dict[str, Any]:
+    """Load L0 state from disk.  Returns defaults if file missing/corrupt."""
+    try:
+        if _L0_STATE_PATH.is_file():
+            return json.loads(_L0_STATE_PATH.read_text(encoding="utf-8"))
+    except Exception:
+        pass
+    return {"turns_since_review": 0, "last_review_at": None, "last_review_status": None}
+
+
+def save_l0_state(state: Dict[str, Any]) -> None:
+    """Write L0 state to disk."""
+    try:
+        _L0_STATE_PATH.write_text(json.dumps(state, indent=2), encoding="utf-8")
+    except Exception as e:
+        logger.debug("Failed to save l0-state.json: %s", e)
+
+
+def _load_l0_review_prompt() -> str:
+    """Load the L0 review prompt from the constitution registry file."""
+    from hermes_cli.config import get_hermes_home
+
+    _FALLBACK = (
+        "Review the conversation and save important facts to memory. "
+        "If nothing is worth saving, say 'Nothing to save.' and stop."
+    )
+    registry_path = get_hermes_home() / "constitution-registry.md"
+    if not registry_path.exists():
+        return _FALLBACK
+    try:
+        content = registry_path.read_text(encoding="utf-8")
+        marker = "## L0_REVIEW_PROMPT"
+        idx = content.find(marker)
+        if idx == -1:
+            return _FALLBACK
+        prompt = content[idx + len(marker):].strip()
+        return prompt if prompt else _FALLBACK
+    except Exception as e:
+        logger.warning("Failed to load L0 review prompt from registry: %s", e)
+        return _FALLBACK
 
 
 # ---------------------------------------------------------------------------
@@ -913,16 +962,20 @@ def _run_review_in_thread(
         if actions:
             summary = " · ".join(dict.fromkeys(actions))
             agent._safe_print(
-                f"  💾 Self-improvement review: {summary}"
+                f"  💾 L0 review: {summary}"
             )
             _bg_cb = agent.background_review_callback
             if _bg_cb:
                 try:
                     _bg_cb(
-                        f"💾 Self-improvement review: {summary}"
+                        f"💾 L0 review: {summary}"
                     )
                 except Exception:
                     pass
+        else:
+            agent._safe_print(
+                f"  💾 L0 review: no changes needed"
+            )
 
         # Record L0 review in state.db for long-term archival.
         # rationale carries the review agent's natural-language report
@@ -938,6 +991,15 @@ def _run_review_in_thread(
                 )
         except Exception:
             pass
+
+        # Mark review as cleanly completed in l0-state.json
+        import time as _time
+        _ts = _time.strftime("%Y-%m-%dT%H:%M:%SZ", _time.gmtime())
+        _state = load_l0_state()
+        _state["last_review_at"] = _ts
+        _state["last_review_status"] = "ok"
+        _state["turns_since_review"] = getattr(agent, "_turns_since_l0", 0)
+        save_l0_state(_state)
 
     except Exception as e:
         logger.warning("Background memory/skill review failed: %s", e)
