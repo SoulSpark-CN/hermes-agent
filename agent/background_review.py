@@ -458,7 +458,7 @@ def summarize_background_review_actions(
     # result JSON only says "Entry added"; the call arguments contain action,
     # target, and content previews.  Restricting to notify_tools also prevents
     # helper tools from surfacing as memory work just because they succeeded.
-    notify_tools = {"memory", "skill_manage"}
+    notify_tools = {"memory", "skill_manage", "patch", "write_file"}
     all_tool_call_ids: set = set()
     call_details: dict = {}
     for msg in review_messages or []:
@@ -518,6 +518,13 @@ def summarize_background_review_actions(
         # the rest of the function can stay terse without per-call
         # ``isinstance`` guards (#59437).
         if not isinstance(data, dict) or not data.get("success"):
+            continue
+        # File modifications from patch/write_file — report changed files
+        _files = data.get("files_modified") or []
+        if _files:
+            for _f in _files:
+                _fname = _f.split("/")[-1].split("\\")[-1] if isinstance(_f, str) else str(_f)
+                actions.append(f"📝 {_fname}")
             continue
         message = data.get("message", "")
         detail = call_details.get(tcid) or {}
@@ -855,6 +862,10 @@ def _run_review_in_thread(
             review_toolsets = ["skills"]
             if review_agent._memory_enabled or review_agent._user_profile_enabled:
                 review_toolsets.insert(0, "memory")
+            # L0 constitution review needs read_file + search_files
+            # to read hermes.md / Project.md / MEMORY.md, and
+            # patch / write_file to update them.
+            review_toolsets.append("file")
             review_whitelist = {
                 t["function"]["name"]
                 for t in get_tool_definitions(
@@ -866,7 +877,7 @@ def _run_review_in_thread(
                 review_whitelist,
                 deny_msg_fmt=(
                     "Background review denied non-whitelisted tool: "
-                    "{tool_name}. Only memory/skill tools are allowed."
+                    "{tool_name}. Only memory/skill/file tools are allowed."
                 ),
             )
             try:
@@ -964,6 +975,32 @@ def _run_review_in_thread(
             agent._safe_print(
                 f"  💾 L0 review: {summary}"
             )
+            # Collect and display diffs from file modifications (zero token — terminal only)
+            _diffs = []
+            for msg in review_messages:
+                if not isinstance(msg, dict) or msg.get("role") != "tool":
+                    continue
+                try:
+                    data = json.loads(msg.get("content", "{}"))
+                except (json.JSONDecodeError, TypeError):
+                    continue
+                _diff = data.get("diff") if isinstance(data, dict) else None
+                _files = data.get("files_modified") if isinstance(data, dict) else None
+                if _diff and isinstance(_diff, str) and _files:
+                    for _f in _files:
+                        _diffs.append(f"\n=== {_f} ===\n{_diff}")
+            if _diffs:
+                import os as _os
+                _diff_log = _os.path.expanduser("~/.hermes/logs/l0-latest.diff")
+                try:
+                    _os.makedirs(_os.path.dirname(_diff_log), exist_ok=True)
+                    with open(_diff_log, "w", encoding="utf-8") as _df:
+                        import time as _t
+                        _df.write(f"# L0 review {_t.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                        _df.write("".join(_diffs))
+                    agent._safe_print("".join(_diffs))
+                except Exception:
+                    pass
             _bg_cb = agent.background_review_callback
             if _bg_cb:
                 try:
