@@ -80,14 +80,11 @@ def _load_l0_review_prompt() -> str:
 def _load_l0_registry_config() -> Dict[str, Any]:
     """Parse structured config from the constitution registry YAML frontmatter.
 
-    Returns a dict with keys like ``trigger_turns``, ``hermes_md_max_chars``,
-    ``memory_max_chars``.  Falls back to hardcoded defaults when the registry
-    is missing or the YAML is unparseable.
+    Returns a dict with key ``trigger_turns``.  Falls back to hardcoded
+    default (10) when the registry is missing or the YAML is unparseable.
     """
     _DEFAULTS = {
         "trigger_turns": 10,
-        "hermes_md_max_chars": 20000,
-        "memory_max_chars": 2200,
     }
     from hermes_cli.config import get_hermes_home
 
