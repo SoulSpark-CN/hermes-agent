@@ -1342,9 +1342,8 @@ def init_agent(
     agent._memory_store = None
     agent._memory_enabled = False
     agent._user_profile_enabled = False
-    # L0 counter: restore from disk so it survives /new and process restart
+    # L0 state: restore from disk so last_review_at survives /new
     _l0_state = load_l0_state()
-    agent._turns_since_l0 = _l0_state.get("turns_since_review", 0)
     # Warn if the last review didn't complete cleanly
     if _l0_state.get("last_review_at") and _l0_state.get("last_review_status") is None:
         logger.warning(

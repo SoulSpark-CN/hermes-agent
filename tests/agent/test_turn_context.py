@@ -59,7 +59,6 @@ class _FakeAgent:
         self._cached_system_prompt = "SYSTEM"
         self._memory_store = None
         self._memory_manager = None
-        self._turns_since_l0 = 0
         self._user_turn_count = 0
         self._todo_store = _FakeTodoStore()
         self._tool_guardrails = _FakeGuardrails()
@@ -205,14 +204,21 @@ def test_persist_user_message_becomes_original():
     assert ctx.messages[-1]["content"] == "api-prefixed"
 
 
-def test_l0_turn_counter_fires_at_5():
+def test_l0_manual_trigger():
+
     agent = _FakeAgent()
-    agent._turns_since_l0 = 4
     agent._memory_store = object()
     agent.valid_tool_names = {"memory"}
-    ctx = _build(agent)
+    ctx = _build(agent, user_message="跑L0")
     assert ctx.should_review_memory is True
-    assert agent._turns_since_l0 == 0  # reset after firing
+
+    agent2 = _FakeAgent()
+    ctx2 = _build(agent2, user_message="L0审查")
+    assert ctx2.should_review_memory is True
+
+    agent3 = _FakeAgent()
+    ctx3 = _build(agent3, user_message="普通消息")
+    assert ctx3.should_review_memory is False
 
 
 def test_no_review_when_memory_disabled():

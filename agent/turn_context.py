@@ -254,7 +254,7 @@ def build_turn_context(
         agent._replay_compression_warning()
         agent._compression_warning = None  # send once
 
-    # NOTE: _turns_since_l0 is NOT reset here — it carries across restarts.
+    # NOTE: L0 is manual trigger only ("L0审查") — no turn counter.
     agent.iteration_budget = IterationBudget(agent.max_iterations)
 
     # Log conversation turn start for debugging/observability.

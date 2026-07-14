@@ -42,7 +42,7 @@ def load_l0_state() -> Dict[str, Any]:
             return json.loads(_L0_STATE_PATH.read_text(encoding="utf-8"))
     except Exception:
         pass
-    return {"turns_since_review": 0, "last_review_at": None, "last_review_status": None}
+    return {"last_review_at": None, "last_review_status": None}
 
 
 def save_l0_state(state: Dict[str, Any]) -> None:
@@ -1070,7 +1070,6 @@ def _run_review_in_thread(
         _state = load_l0_state()
         _state["last_review_at"] = _ts
         _state["last_review_status"] = "ok"
-        _state["turns_since_review"] = getattr(agent, "_turns_since_l0", 0)
         save_l0_state(_state)
         agent._l0_last_review_at = _ts
         agent._l0_last_review_status = "ok"
