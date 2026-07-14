@@ -808,12 +808,22 @@ def run_conversation(
                 _utc = getattr(agent, "_user_turn_count", 0)
                 if _utc > 0 and _utc % 15 == 0:
                     try:
-                        from agent.prompt_builder import load_hermes_md
+                        from agent.prompt_builder import load_hermes_md, _load_hermes_md
                         _reminder = load_hermes_md()
                         if _reminder:
                             _injections.append(
                                 "⏰ 第 {} 轮 · 核心宪法复述（原文见 system prompt 开头，此处为注意力锚点）\n\n{}".format(
                                     _utc, _reminder.strip()
+                                )
+                            )
+                        # Also refresh project-level constitution (Project.md) —
+                        # same attention-decay physics applies to project rules.
+                        from pathlib import Path
+                        _project_md = _load_hermes_md(Path.cwd())
+                        if _project_md:
+                            _injections.append(
+                                "\n\n---\n⏰ 第 {} 轮 · 项目宪法复述（当前项目规则，同上理）\n\n{}".format(
+                                    _utc, _project_md.strip()
                                 )
                             )
                     except Exception:
