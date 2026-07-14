@@ -1000,49 +1000,57 @@ def _run_review_in_thread(
             )
             actions = []
 
+        # Always scan for diffs (independent of actions summary — patch/write_file
+        # operations may succeed even when summarize_background_review_actions
+        # filters them out due to non-standard tool-result shapes).
+        _diffs: list[str] = []
+        for msg in review_messages:
+            if not isinstance(msg, dict) or msg.get("role") != "tool":
+                continue
+            try:
+                data = json.loads(msg.get("content", "{}"))
+            except (json.JSONDecodeError, TypeError):
+                continue
+            _diff = data.get("diff") if isinstance(data, dict) else None
+            _files = data.get("files_modified") if isinstance(data, dict) else None
+            if _diff and isinstance(_diff, str) and _files:
+                for _f in _files:
+                    _diffs.append(f"\n=== {_f} ===\n{_diff}")
+        if _diffs:
+            import os as _os
+            _diff_log = _os.path.expanduser("~/.hermes/logs/l0-latest.diff")
+            try:
+                _os.makedirs(_os.path.dirname(_diff_log), exist_ok=True)
+                with open(_diff_log, "w", encoding="utf-8") as _df:
+                    import time as _t
+                    _df.write(f"# L0 review {_t.strftime('%Y-%m-%d %H:%M:%S')}\n")
+                    _df.write("".join(_diffs))
+                agent._safe_print("".join(_diffs))
+            except Exception:
+                pass
+
+        summary = ""
         if actions:
             summary = " · ".join(dict.fromkeys(actions))
             agent._safe_print(
                 f"  💾 L0 review: {summary}"
             )
-            # Collect and display diffs from file modifications (zero token — terminal only)
-            _diffs = []
-            for msg in review_messages:
-                if not isinstance(msg, dict) or msg.get("role") != "tool":
-                    continue
-                try:
-                    data = json.loads(msg.get("content", "{}"))
-                except (json.JSONDecodeError, TypeError):
-                    continue
-                _diff = data.get("diff") if isinstance(data, dict) else None
-                _files = data.get("files_modified") if isinstance(data, dict) else None
-                if _diff and isinstance(_diff, str) and _files:
-                    for _f in _files:
-                        _diffs.append(f"\n=== {_f} ===\n{_diff}")
-            if _diffs:
-                import os as _os
-                _diff_log = _os.path.expanduser("~/.hermes/logs/l0-latest.diff")
-                try:
-                    _os.makedirs(_os.path.dirname(_diff_log), exist_ok=True)
-                    with open(_diff_log, "w", encoding="utf-8") as _df:
-                        import time as _t
-                        _df.write(f"# L0 review {_t.strftime('%Y-%m-%d %H:%M:%S')}\n")
-                        _df.write("".join(_diffs))
-                    agent._safe_print("".join(_diffs))
-                except Exception:
-                    pass
-            _bg_cb = agent.background_review_callback
-            if _bg_cb:
-                try:
-                    _bg_cb(
-                        f"💾 L0 review: {summary}"
-                    )
-                except Exception:
-                    pass
+        elif _diffs:
+            agent._safe_print(
+                f"  💾 L0 review: {len(_diffs)} file changes (see diff above)"
+            )
         else:
             agent._safe_print(
                 f"  💾 L0 review: no changes needed"
             )
+
+        _bg_cb = agent.background_review_callback
+        if _bg_cb:
+            try:
+                _bg_msg = (summary if actions else ("file changes" if _diffs else "no changes needed"))
+                _bg_cb(f"💾 L0 review: {_bg_msg}")
+            except Exception:
+                pass
 
         # Record L0 review in state.db.
         try:
