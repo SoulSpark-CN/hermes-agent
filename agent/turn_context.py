@@ -301,32 +301,19 @@ def build_turn_context(
     # Preserve the original user message (no nudge injection).
     original_user_message = persist_user_message if persist_user_message is not None else user_message
 
-    # L0 Constitution Registry: increment turn counter, trigger review at
-    # N turns (N read from registry YAML frontmatter, defaults to 10).
-    # Manual trigger: "跑L0" / "L0审查" forces review this turn (same spawn path as auto).
+    # L0 Constitution Registry: manual trigger only.
+    # Say "跑L0" or "L0审查" to spawn background review this turn.
     should_review_memory = False
     _msg_lower = (original_user_message or user_message or "").lower()
     if any(phrase in _msg_lower for phrase in ("跑l0", "l0审查")):
         should_review_memory = True
-        agent._turns_since_l0 = 0
-    else:
-        agent._turns_since_l0 += 1
-        from agent.background_review import _load_l0_registry_config
-        _l0_cfg = _load_l0_registry_config()
-        _trigger_turns = _l0_cfg.get("trigger_turns", 10)
-        if agent._turns_since_l0 >= _trigger_turns:
-            should_review_memory = True
-            agent._turns_since_l0 = 0
 
-    # Persist counter to disk (survives /new and process restart).
-    # last_review_at/status: prefer live agent attrs (set by completed review),
-    # fall back to existing disk state so they survive across sessions.
+    # Persist last review timestamp to disk.
     from agent.background_review import save_l0_state, load_l0_state
     _existing = load_l0_state()
     _lra = getattr(agent, "_l0_last_review_at", None)
     _lrs = getattr(agent, "_l0_last_review_status", None)
     save_l0_state({
-        "turns_since_review": agent._turns_since_l0,
         "last_review_at": _lra if _lra else _existing.get("last_review_at"),
         "last_review_status": _lrs if _lrs else _existing.get("last_review_status"),
     })
