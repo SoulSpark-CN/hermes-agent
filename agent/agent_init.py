@@ -377,7 +377,7 @@ def init_agent(
             (hermes.md, Project.md) from the cwd / HERMES_HOME
             into the system prompt. Use this for batch processing and data generation to avoid
             polluting trajectories with user-specific persona or project instructions.
-        load_soul_identity (bool): If True, still use ~/.hermes/SOUL.md as the primary
+        load_hermes_identity (bool): If True, still use ~/.hermes/hermes.md as the primary
             identity even when skip_context_files=True. Project context files from the cwd
             remain skipped.
     """
