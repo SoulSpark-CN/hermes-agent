@@ -371,7 +371,10 @@ class ChatCompletionsTransport(ProviderTransport):
             api_kwargs["tools"] = tools
             # DeepSeek: force tool_choice=required + strict=true on function defs
             if params.get("is_deepseek"):
-                api_kwargs["tool_choice"] = "required"
+                model = params.get("model", "")
+                # DeepSeek V4 thinking mode incompatible with tool_choice=required
+                if "deepseek-v4-pro" not in model and "deepseek-v4-flash" not in model:
+                    api_kwargs["tool_choice"] = "required"
                 for t in tools:
                     if isinstance(t, dict) and t.get("type") == "function":
                         fn = t.get("function", {})
@@ -566,7 +569,9 @@ class ChatCompletionsTransport(ProviderTransport):
             api_kwargs["tools"] = tools
             # DeepSeek: force tool_choice=required + strict=true on function defs
             if profile.name == "deepseek":
-                api_kwargs["tool_choice"] = "required"
+                # DeepSeek V4 thinking mode incompatible with tool_choice=required
+                if "deepseek-v4-pro" not in model and "deepseek-v4-flash" not in model:
+                    api_kwargs["tool_choice"] = "required"
                 for t in tools:
                     if isinstance(t, dict) and t.get("type") == "function":
                         fn = t.get("function", {})
