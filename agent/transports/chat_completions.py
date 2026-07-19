@@ -369,6 +369,14 @@ class ChatCompletionsTransport(ProviderTransport):
             if is_moonshot_model(model):
                 tools = sanitize_moonshot_tools(tools)
             api_kwargs["tools"] = tools
+            # DeepSeek: force tool_choice=required + strict=true on function defs
+            if params.get("is_deepseek"):
+                api_kwargs["tool_choice"] = "required"
+                for t in tools:
+                    if isinstance(t, dict) and t.get("type") == "function":
+                        fn = t.get("function", {})
+                        if isinstance(fn, dict):
+                            fn["strict"] = True
 
         # max_tokens resolution — priority: ephemeral > user > provider default
         max_tokens_fn = params.get("max_tokens_param_fn")
@@ -556,6 +564,14 @@ class ChatCompletionsTransport(ProviderTransport):
             if is_moonshot_model(model):
                 tools = sanitize_moonshot_tools(tools)
             api_kwargs["tools"] = tools
+            # DeepSeek: force tool_choice=required + strict=true on function defs
+            if profile.name == "deepseek":
+                api_kwargs["tool_choice"] = "required"
+                for t in tools:
+                    if isinstance(t, dict) and t.get("type") == "function":
+                        fn = t.get("function", {})
+                        if isinstance(fn, dict):
+                            fn["strict"] = True
 
         # max_tokens resolution — priority: ephemeral > user > profile default
         max_tokens_fn = params.get("max_tokens_param_fn")
