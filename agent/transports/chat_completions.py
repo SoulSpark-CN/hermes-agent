@@ -562,6 +562,13 @@ class ChatCompletionsTransport(ProviderTransport):
         if timeout is not None:
             api_kwargs["timeout"] = timeout
 
+        # DeepSeek V4: reasoning_effort=max — config sets it but transport never picks
+        # it up because build_api_kwargs_extras returns ({}, {}) for deepseek profile.
+        # Inject here so V4 models always get max reasoning, not default 'high'.<!-- 2026-07-20 -->
+        if profile.name == "deepseek" and "deepseek-v4-" in model:
+            if "reasoning_effort" not in api_kwargs:
+                api_kwargs["reasoning_effort"] = "max"
+
         # Tools — apply Moonshot/Kimi schema sanitization regardless of path
         if tools:
             if is_moonshot_model(model):
